@@ -10,7 +10,7 @@ exports.NUMBERS = {
     weakerEach: 0.1,
     weakest: 0.5,
     depotTurns: 2,
-    depotsApart: 3,
+    depotsApart: 4,
 };
 /**
  * A game's supply lines: how far they reach, who is beyond them, and what that does. Made once for a game, and given to

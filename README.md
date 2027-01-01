@@ -37,7 +37,7 @@ attack and defence (`weakerEach`), to half at the worst (`weakest`). It is count
 over as soon as a turn starts with it in supply. Only units on land that can attack need supply, unless `needsSupply`
 says otherwise.
 
-**A depot** takes an army 2 turns to build, at least 3 tiles from its player's cities and other depots. It belongs to a
+**A depot** takes an army 2 turns to build, at least 4 tiles from its player's cities and other depots. It belongs to a
 player: an enemy army that comes to it takes it over, and can then pillage it. It goes if a city is founded on it.
 
 ## Computer players

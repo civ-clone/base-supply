@@ -29,7 +29,7 @@ export const NUMBERS: SupplyNumbers = {
   weakerEach: 0.1,
   weakest: 0.5,
   depotTurns: 2,
-  depotsApart: 3,
+  depotsApart: 4,
 };
 
 export type SupplyOptions = {

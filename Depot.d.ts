@@ -7,9 +7,9 @@ import TileImprovement from '@civ-clone/core-tile-improvement/TileImprovement';
  *  to whoever built it, until an enemy army takes it or burns it.
  */
 export declare class Depot extends TileImprovement {
-  private _player;
-  constructor(tile: Tile, player: Player, ruleRegistry?: RuleRegistry);
-  player(): Player;
-  setPlayer(player: Player): void;
+    private _player;
+    constructor(tile: Tile, player: Player, ruleRegistry?: RuleRegistry);
+    player(): Player;
+    setPlayer(player: Player): void;
 }
 export default Depot;
