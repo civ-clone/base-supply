@@ -1,0 +1,317 @@
+import City from '@civ-clone/core-city/City';
+import { Depot } from './Depot';
+import Game from '@civ-clone/core-game/Game';
+import Pillaged from '@civ-clone/core-tile-improvement/Rules/Pillaged';
+import Player from '@civ-clone/core-player/Player';
+import { Shortage, ShortageRegistry, shortages } from './Shortage';
+import Tile from '@civ-clone/core-world/Tile';
+import TileImprovement from '@civ-clone/core-tile-improvement/TileImprovement';
+import Unit from '@civ-clone/core-unit/Unit';
+
+export type SupplyNumbers = {
+  /** How far supply goes from a city or a depot, as the sum of `stepCost` along the way. */
+  range: number;
+  /** For how many turns an army lives on what it carries, before it is any weaker. */
+  carried: number;
+  /** How much weaker each turn after those makes it, as a share of its strength. */
+  weakerEach: number;
+  /** And the most it is weakened by. */
+  weakest: number;
+  /** How many turns a depot takes to build. */
+  depotTurns: number;
+  /** The fewest tiles between one player's depots, and between a depot and their cities. */
+  depotsApart: number;
+};
+
+/** First guesses, for a game to change. */
+export const NUMBERS: SupplyNumbers = {
+  range: 5,
+  carried: 2,
+  weakerEach: 0.1,
+  weakest: 0.5,
+  depotTurns: 2,
+  depotsApart: 4,
+};
+
+export type SupplyOptions = {
+  numbers?: Partial<SupplyNumbers>;
+  /** What carrying supply on to `tile` costs, or `null` where it can't go. 1 on land and never by water, if not given. */
+  stepCost?: (tile: Tile, player: Player) => number | null;
+  /** Whether `other` cuts `player`'s lines: everyone else does, if not given. */
+  isEnemy?: (player: Player, other: Player) => boolean;
+  /** Whether `player` is supplied from `other`'s cities and depots too, as an ally might be. Nobody, if not given. */
+  shares?: (player: Player, other: Player) => boolean;
+  /** Which units need supply: those on land that can attack, if not given. */
+  needsSupply?: (unit: Unit) => boolean;
+  /** Which units can build a depot: the same, if not given. */
+  buildsDepots?: (unit: Unit) => boolean;
+  /** Whose armies see to their own supply (`SupplyStrategy`): computer players'. Nobody's, if not given. */
+  automatic?: (player: Player) => boolean;
+};
+
+/**
+ * A game's supply lines: how far they reach, who is beyond them, and what that does. Made once for a game, and given to
+ *  `supplyRules`. What there is to save is in the game's `ShortageRegistry`, and the depots on its map.
+ *
+ * Supply goes out from a player's cities over land, tile by tile, as far as `range`, and again as far from each depot
+ *  it reaches. It doesn't pass a tile an enemy's unit, city or depot is on: an army across the road cuts off what is
+ *  beyond it, and a depot cut off is no use.
+ */
+export class Supply {
+  readonly numbers: SupplyNumbers;
+  readonly options: SupplyOptions;
+  private _game: Game;
+
+  constructor(game: Game, options: SupplyOptions = {}) {
+    this._game = game;
+    this.options = options;
+    this.numbers = { ...NUMBERS, ...options.numbers };
+  }
+
+  registry(): ShortageRegistry {
+    return this._game.extension(shortages);
+  }
+
+  /**
+   * Every tile `player` is supplied on, and how much further supply could go from it. Worked out afresh each time, in
+   *  one search of the map from all their cities: ask once and keep the answer while nothing moves.
+   */
+  reach(player: Player): Map<Tile, number> {
+    const left = new Map<Tile, number>(),
+      { range } = this.numbers,
+      supplies = (other: Player): boolean =>
+        other === player || this.options.shares?.(player, other) === true,
+      depots = new Set<Tile>(
+        this.depots()
+          .filter((depot: Depot): boolean => supplies(depot.player()))
+          .map((depot: Depot): Tile => depot.tile())
+      ),
+      blocked = this.blocked(player);
+
+    // Each tile whose reach has grown, to go on from: a tile may be come to again, by a better way.
+    let edge: Tile[] = this._game.cities
+      .entries()
+      .filter(
+        (city: City): boolean => !city.destroyed() && supplies(city.player())
+      )
+      .map((city: City): Tile => city.tile());
+
+    edge.forEach((tile: Tile): void => void left.set(tile, range));
+
+    while (edge.length > 0) {
+      const next = new Set<Tile>();
+
+      edge.forEach((tile: Tile): void => {
+        const here = left.get(tile)!;
+
+        tile.getNeighbours().forEach((neighbour: Tile): void => {
+          if (blocked.has(neighbour)) {
+            return;
+          }
+
+          const cost = this.stepCost(neighbour, player);
+
+          if (cost === null || cost > here) {
+            return;
+          }
+
+          const there = depots.has(neighbour) ? range : here - cost;
+
+          if (there > (left.get(neighbour) ?? -1)) {
+            left.set(neighbour, there);
+            next.add(neighbour);
+          }
+        });
+      });
+
+      edge = [...next];
+    }
+
+    return left;
+  }
+
+  /** For how many turns `unit` has been cut off: 0 in supply. */
+  turnsShort(unit: Unit): number {
+    return this.registry().getByUnit(unit)?.turns() ?? 0;
+  }
+
+  /** How much weaker `unit` is for being cut off, as a share of its strength. */
+  weakness(unit: Unit): number {
+    const { carried, weakerEach, weakest } = this.numbers;
+
+    return Math.min(
+      weakest,
+      Math.max(0, this.turnsShort(unit) - carried) * weakerEach
+    );
+  }
+
+  needsSupply(unit: Unit): boolean {
+    return (
+      !unit.destroyed() &&
+      unit.tile().isLand() &&
+      (this.options.needsSupply?.(unit) ?? unit.attack().value() > 0)
+    );
+  }
+
+  /**
+   * Counts a turn for each of `player`'s units that is cut off, and forgets it for each that is in supply. One at sea
+   *  is neither: it is no hungrier, and no better fed. The engine's told of each: `supply:short` with the unit and for
+   *  how many turns, and `supply:restored`.
+   */
+  count(player: Player): void {
+    const registry = this.registry(),
+      units = this._game.units.getByPlayer(player);
+
+    // A war may have begun with an army already at a depot.
+    units.forEach((unit: Unit): void => void this.take(unit));
+
+    const reach = this.reach(player);
+
+    units.forEach((unit: Unit): void => {
+      const shortage = registry.getByUnit(unit);
+
+      if (!unit.tile().isLand()) {
+        return;
+      }
+
+      if (!this.needsSupply(unit) || reach.has(unit.tile())) {
+        if (shortage !== null) {
+          registry.unregister(shortage);
+          this._game.engine.emit('supply:restored', unit);
+        }
+
+        return;
+      }
+
+      if (shortage === null) {
+        registry.register(new Shortage(unit));
+      } else {
+        shortage.setTurns(shortage.turns() + 1);
+      }
+
+      this._game.engine.emit('supply:short', unit, this.turnsShort(unit));
+    });
+  }
+
+  /** Forgets a unit that is gone. */
+  forget(unit: Unit): void {
+    const shortage = this.registry().getByUnit(unit);
+
+    if (shortage !== null) {
+      this.registry().unregister(shortage);
+    }
+  }
+
+  /** `unit` takes the depot it has come to, if it is an enemy's. Whether it did. */
+  take(unit: Unit): boolean {
+    const depot =
+      unit.destroyed() || unit.attack().value() <= 0
+        ? null
+        : this.depotAt(unit.tile());
+
+    if (depot === null || !this.isEnemy(depot.player(), unit.player())) {
+      return false;
+    }
+
+    const from = depot.player();
+
+    depot.setPlayer(unit.player());
+    this._game.engine.emit('supply:depot-taken', depot, from);
+
+    return true;
+  }
+
+  /** `player` is out of the game: nobody keeps their depots, which are burnt. */
+  abandon(player: Player): void {
+    this.depots()
+      .filter((depot: Depot): boolean => depot.player() === player)
+      .forEach(
+        (depot: Depot): void =>
+          void this._game.rules.process(Pillaged, depot.tile(), depot)
+      );
+  }
+
+  depots(): Depot[] {
+    return this._game.tileImprovements
+      .entries()
+      .filter(
+        (improvement: TileImprovement): improvement is Depot =>
+          improvement instanceof Depot
+      );
+  }
+
+  depotAt(tile: Tile): Depot | null {
+    return (
+      this._game.tileImprovements
+        .getByTile(tile)
+        .find(
+          (improvement: TileImprovement): improvement is Depot =>
+            improvement instanceof Depot
+        ) ?? null
+    );
+  }
+
+  /** Whether `unit` may build a depot where it is: on land, and far enough from its player's cities and other depots. */
+  canBuildDepot(unit: Unit): boolean {
+    const tile = unit.tile(),
+      player = unit.player(),
+      near = (other: Tile): boolean =>
+        tile.distanceFrom(other) < this.numbers.depotsApart;
+
+    return (
+      tile.isLand() &&
+      (this.options.buildsDepots?.(unit) ?? unit.attack().value() > 0) &&
+      this._game.cities.getByTile(tile) === null &&
+      this.depotAt(tile) === null &&
+      !this._game.cities
+        .getByPlayer(player)
+        .some((city: City): boolean => near(city.tile())) &&
+      !this.depots().some(
+        (depot: Depot): boolean =>
+          depot.player() === player && near(depot.tile())
+      )
+    );
+  }
+
+  isEnemy(player: Player, other: Player): boolean {
+    return player !== other && (this.options.isEnemy?.(player, other) ?? true);
+  }
+
+  /** Where supply can't pass: an enemy of `player`'s has a city, a depot, or a unit that can hold the road. */
+  blocked(player: Player): Set<Tile> {
+    const blocked = new Set<Tile>();
+
+    this._game.players
+      .entries()
+      .filter((other: Player): boolean => this.isEnemy(player, other))
+      .forEach((enemy: Player): void => {
+        this._game.units.getByPlayer(enemy).forEach((unit: Unit): void => {
+          if (!blocked.has(unit.tile()) && unit.attack().value() > 0) {
+            blocked.add(unit.tile());
+          }
+        });
+        this._game.cities
+          .getByPlayer(enemy)
+          .forEach((city: City): void => void blocked.add(city.tile()));
+      });
+
+    this.depots().forEach((depot: Depot): void => {
+      if (this.isEnemy(player, depot.player())) {
+        blocked.add(depot.tile());
+      }
+    });
+
+    return blocked;
+  }
+
+  /** What carrying supply on to `tile` costs, or `null` where it can't go. */
+  stepCost(tile: Tile, player: Player): number | null {
+    return this.options.stepCost
+      ? this.options.stepCost(tile, player)
+      : tile.isLand()
+      ? 1
+      : null;
+  }
+}
+
+export default Supply;
