@@ -38,7 +38,8 @@ over as soon as a turn starts with it in supply. At sea it gets no worse and no 
 says otherwise: a game with barbarians, who have no cities to be supplied from, should leave them out.
 
 **A depot** takes an army 2 turns to build, at least 4 tiles from its player's cities and other depots. It belongs to a
-player: an enemy army that comes to it, or is there when war breaks out, takes it over, and can then pillage it. It goes
+player: an enemy army that comes to it, or is there when war breaks out, takes it over, and can then pillage it. As with a road, nothing
+keeps anybody else from pillaging one they stand on. It goes
 if a city is founded on it, or its player is out of the game. Nothing comes of the work if, by the time it is done, there
 is a depot or a city too near (the `MayBuildDepot` rule).
 
