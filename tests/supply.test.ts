@@ -252,7 +252,7 @@ describe('supply', (): void => {
         late = unit(cao, Foot, 11, 4);
 
       city(cao, 'Xuchang', 1, 4);
-      city(cao, 'Xiapi', 16, 4);
+      city(cao, 'Xiapi', 14, 8);
       [...armies, beside, late].forEach((army) =>
         expect(build(army)).to.equal(true)
       );
