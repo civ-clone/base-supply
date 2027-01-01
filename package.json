@@ -1,6 +1,6 @@
 {
   "name": "@civ-clone/base-supply",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Supply lines for civ-clone: armies that fight worse the longer they are cut off from their cities and depots, lines an enemy can cut, and depots that carry them further. Rules to register for a game that wants them: importing it changes no game.",
   "main": "index.js",
   "types": "index.d.ts",

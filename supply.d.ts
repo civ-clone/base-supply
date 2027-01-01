@@ -47,6 +47,7 @@ export declare class Supply {
   readonly numbers: SupplyNumbers;
   readonly options: SupplyOptions;
   private _game;
+  private _last;
   constructor(game: Game, options?: SupplyOptions);
   registry(): ShortageRegistry;
   /**
@@ -54,6 +55,13 @@ export declare class Supply {
    *  one search of the map from all their cities: ask once and keep the answer while nothing moves.
    */
   reach(player: Player): Map<Tile, number>;
+  /**
+   * `player`'s reach as it was when their units were last counted, which is as their turn started, or when a depot last
+   *  changed hands: what their armies have been fed by. Cheap to ask, for a map to show. Read it, and don't change it.
+   */
+  lastReach(player: Player): ReadonlyMap<Tile, number>;
+  /** Works out `player`'s reach again, and tells the engine which tiles have changed (`supply:reach`), if any have. */
+  look(player: Player): ReadonlyMap<Tile, number>;
   /** For how many turns `unit` has been cut off: 0 in supply. */
   turnsShort(unit: Unit): number;
   /** How much weaker `unit` is for being cut off, as a share of its strength. */

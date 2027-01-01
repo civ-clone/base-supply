@@ -11,6 +11,7 @@ import Player from '@civ-clone/core-player/Player';
 import PlayerAction from '@civ-clone/core-player/PlayerAction';
 import Strength from '@civ-clone/core-unit/Rules/Strength';
 import TurnStart from '@civ-clone/core-player/Rules/TurnStart';
+import Tile from '@civ-clone/core-world/Tile';
 import Unit from '@civ-clone/core-unit/Unit';
 import { expect } from 'chai';
 
@@ -78,6 +79,38 @@ describe('supply', (): void => {
       expect(reach.has(at(11, 4)), 'along the road').to.equal(true);
       expect(reach.has(at(12, 4))).to.equal(false);
       expect(reach.has(at(1, 7)), 'off it').to.equal(false);
+    });
+
+    it('should be known as it was last counted, and tell of each tile that changes', async (): Promise<void> => {
+      const { game, supply, cao, yuan, city, depot, unit, at } = await setUp(),
+        told: [string, number, boolean][] = [];
+
+      game.engine.on('supply:reach', (player: Player, tiles: Tile[]) =>
+        told.push([player.id(), tiles.length, tiles.includes(at(10, 4))])
+      );
+      city(cao, 'Xuchang', 1, 4);
+
+      const before = supply.lastReach(cao);
+
+      expect(before.has(at(6, 4))).to.equal(true);
+      depot(cao, 5, 4);
+      expect(supply.lastReach(cao) === before, 'not until counted').to.equal(
+        true
+      );
+
+      startTurn(game, cao);
+      expect(supply.lastReach(cao).get(at(10, 4))).to.equal(0);
+      expect(told).to.have.length(1);
+      expect([told[0][0] === cao.id(), told[0][2]]).to.deep.equal([true, true]);
+
+      // Nothing has changed.
+      startTurn(game, cao);
+      expect(told).to.have.length(1);
+
+      // An enemy takes the depot.
+      supply.take(unit(yuan, Foot, 5, 4));
+      expect(told.slice(1).map(([player]) => player)).to.include(cao.id());
+      expect(supply.lastReach(cao).has(at(10, 4))).to.equal(false);
     });
 
     it('should go on from a depot only while that is in supply', async (): Promise<void> => {

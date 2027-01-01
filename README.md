@@ -51,7 +51,9 @@ any enemy, unless there is a city near enough to take, and builds a depot where 
 
 ## For a UI
 
-`reach(player)` gives every tile in supply and how much further supply could go from it. The engine emits
+`lastReach(player)` gives every tile in supply as their armies were last counted, and how much further supply could go
+from it; `reach(player)` works that out afresh. `turnsShort(unit)` and `weakness(unit)` say how an army is faring. The
+engine emits `supply:reach` (the player, and the tiles whose reach has changed),
 `supply:short` (the unit, and for how many turns), `supply:restored` (the unit) and `supply:depot-taken` (the depot, and
 whose it was).
 

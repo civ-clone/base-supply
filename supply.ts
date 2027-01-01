@@ -61,6 +61,8 @@ export class Supply {
   readonly numbers: SupplyNumbers;
   readonly options: SupplyOptions;
   private _game: Game;
+  // Each player's reach as it was last looked at (`lastReach`): worked out, so never saved.
+  private _last = new WeakMap<Player, Map<Tile, number>>();
 
   constructor(game: Game, options: SupplyOptions = {}) {
     this._game = game;
@@ -130,6 +132,38 @@ export class Supply {
     return left;
   }
 
+  /**
+   * `player`'s reach as it was when their units were last counted, which is as their turn started, or when a depot last
+   *  changed hands: what their armies have been fed by. Cheap to ask, for a map to show. Read it, and don't change it.
+   */
+  lastReach(player: Player): ReadonlyMap<Tile, number> {
+    let last = this._last.get(player);
+
+    if (last === undefined) {
+      last = this.reach(player);
+      this._last.set(player, last);
+    }
+
+    return last;
+  }
+
+  /** Works out `player`'s reach again, and tells the engine which tiles have changed (`supply:reach`), if any have. */
+  look(player: Player): ReadonlyMap<Tile, number> {
+    const before = this._last.get(player) ?? new Map<Tile, number>(),
+      now = this.reach(player),
+      changed = [...new Set([...before.keys(), ...now.keys()])].filter(
+        (tile: Tile): boolean => before.get(tile) !== now.get(tile)
+      );
+
+    this._last.set(player, now);
+
+    if (changed.length > 0) {
+      this._game.engine.emit('supply:reach', player, changed);
+    }
+
+    return now;
+  }
+
   /** For how many turns `unit` has been cut off: 0 in supply. */
   turnsShort(unit: Unit): number {
     return this.registry().getByUnit(unit)?.turns() ?? 0;
@@ -165,7 +199,7 @@ export class Supply {
     // A war may have begun with an army already at a depot.
     units.forEach((unit: Unit): void => void this.take(unit));
 
-    const reach = this.reach(player);
+    const reach = this.look(player);
 
     units.forEach((unit: Unit): void => {
       const shortage = registry.getByUnit(unit);
@@ -217,6 +251,8 @@ export class Supply {
 
     depot.setPlayer(unit.player());
     this._game.engine.emit('supply:depot-taken', depot, from);
+    this.look(from);
+    this.look(unit.player());
 
     return true;
   }

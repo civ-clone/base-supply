@@ -23,6 +23,8 @@ exports.NUMBERS = {
  */
 class Supply {
     constructor(game, options = {}) {
+        // Each player's reach as it was last looked at (`lastReach`): worked out, so never saved.
+        this._last = new WeakMap();
         this._game = game;
         this.options = options;
         this.numbers = { ...exports.NUMBERS, ...options.numbers };
@@ -68,6 +70,28 @@ class Supply {
         }
         return left;
     }
+    /**
+     * `player`'s reach as it was when their units were last counted, which is as their turn started, or when a depot last
+     *  changed hands: what their armies have been fed by. Cheap to ask, for a map to show. Read it, and don't change it.
+     */
+    lastReach(player) {
+        let last = this._last.get(player);
+        if (last === undefined) {
+            last = this.reach(player);
+            this._last.set(player, last);
+        }
+        return last;
+    }
+    /** Works out `player`'s reach again, and tells the engine which tiles have changed (`supply:reach`), if any have. */
+    look(player) {
+        var _a;
+        const before = (_a = this._last.get(player)) !== null && _a !== void 0 ? _a : new Map(), now = this.reach(player), changed = [...new Set([...before.keys(), ...now.keys()])].filter((tile) => before.get(tile) !== now.get(tile));
+        this._last.set(player, now);
+        if (changed.length > 0) {
+            this._game.engine.emit('supply:reach', player, changed);
+        }
+        return now;
+    }
     /** For how many turns `unit` has been cut off: 0 in supply. */
     turnsShort(unit) {
         var _a, _b;
@@ -93,7 +117,7 @@ class Supply {
         const registry = this.registry(), units = this._game.units.getByPlayer(player);
         // A war may have begun with an army already at a depot.
         units.forEach((unit) => void this.take(unit));
-        const reach = this.reach(player);
+        const reach = this.look(player);
         units.forEach((unit) => {
             const shortage = registry.getByUnit(unit);
             if (!unit.tile().isLand()) {
@@ -133,6 +157,8 @@ class Supply {
         const from = depot.player();
         depot.setPlayer(unit.player());
         this._game.engine.emit('supply:depot-taken', depot, from);
+        this.look(from);
+        this.look(unit.player());
         return true;
     }
     /** `player` is out of the game: nobody keeps their depots, which are burnt. */
