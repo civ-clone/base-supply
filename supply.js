@@ -111,13 +111,14 @@ class Supply {
     /**
      * Counts a turn for each of `player`'s units that is cut off, and forgets it for each that is in supply. One at sea
      *  is neither: it is no hungrier, and no better fed. The engine's told of each: `supply:short` with the unit and for
-     *  how many turns, and `supply:restored`.
+     *  how many turns, and `supply:restored`. And once, of everyone newly cut off: `supply:cut-off` with the player and
+     *  the units.
      */
     count(player) {
         const registry = this.registry(), units = this._game.units.getByPlayer(player);
         // A war may have begun with an army already at a depot.
         units.forEach((unit) => void this.take(unit));
-        const reach = this.look(player);
+        const reach = this.look(player), cutOff = [];
         units.forEach((unit) => {
             const shortage = registry.getByUnit(unit);
             if (!unit.tile().isLand()) {
@@ -132,12 +133,16 @@ class Supply {
             }
             if (shortage === null) {
                 registry.register(new Shortage_1.Shortage(unit));
+                cutOff.push(unit);
             }
             else {
                 shortage.setTurns(shortage.turns() + 1);
             }
             this._game.engine.emit('supply:short', unit, this.turnsShort(unit));
         });
+        if (cutOff.length > 0) {
+            this._game.engine.emit('supply:cut-off', player, cutOff);
+        }
     }
     /** Forgets a unit that is gone. */
     forget(unit) {

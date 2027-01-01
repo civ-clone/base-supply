@@ -70,7 +70,8 @@ export declare class Supply {
   /**
    * Counts a turn for each of `player`'s units that is cut off, and forgets it for each that is in supply. One at sea
    *  is neither: it is no hungrier, and no better fed. The engine's told of each: `supply:short` with the unit and for
-   *  how many turns, and `supply:restored`.
+   *  how many turns, and `supply:restored`. And once, of everyone newly cut off: `supply:cut-off` with the player and
+   *  the units.
    */
   count(player: Player): void;
   /** Forgets a unit that is gone. */

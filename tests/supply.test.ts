@@ -81,6 +81,19 @@ describe('supply', (): void => {
       expect(reach.has(at(1, 7)), 'off it').to.equal(false);
     });
 
+    it('should tell once of everyone newly cut off', async (): Promise<void> => {
+      const { game, cao, city, unit } = await setUp(),
+        told: number[] = [];
+
+      game.engine.on('supply:cut-off', (_: Player, units: Unit[]) =>
+        told.push(units.length)
+      );
+      city(cao, 'Xuchang', 1, 4);
+      [unit(cao, Foot, 11, 4), unit(cao, Foot, 12, 4), unit(cao, Foot, 2, 4)];
+      startTurn(game, cao, 3);
+      expect(told).to.deep.equal([2]);
+    });
+
     it('should be known as it was last counted, and tell of each tile that changes', async (): Promise<void> => {
       const { game, supply, cao, yuan, city, depot, unit, at } = await setUp(),
         told: [string, number, boolean][] = [];
