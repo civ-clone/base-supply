@@ -8,7 +8,9 @@ export declare const supplyRuleIds: (id: string) => {
   build: string;
   buildTurns: string;
   city: string;
+  defeated: string;
   forget: string;
+  mayBuild: string;
   pillage: string;
   pillageFirst: string;
   strength: string;

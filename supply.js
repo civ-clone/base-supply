@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.Supply = exports.NUMBERS = void 0;
 const Depot_1 = require("./Depot");
+const Pillaged_1 = require("@civ-clone/core-tile-improvement/Rules/Pillaged");
 const Shortage_1 = require("./Shortage");
 /** First guesses, for a game to change. */
 exports.NUMBERS = {
@@ -36,7 +37,7 @@ class Supply {
     reach(player) {
         const left = new Map(), { range } = this.numbers, supplies = (other) => { var _a, _b; return other === player || ((_b = (_a = this.options).shares) === null || _b === void 0 ? void 0 : _b.call(_a, player, other)) === true; }, depots = new Set(this.depots()
             .filter((depot) => supplies(depot.player()))
-            .map((depot) => depot.tile())), blocked = this._blocked(player);
+            .map((depot) => depot.tile())), blocked = this.blocked(player);
         // Each tile whose reach has grown, to go on from: a tile may be come to again, by a better way.
         let edge = this._game.cities
             .entries()
@@ -52,7 +53,7 @@ class Supply {
                     if (blocked.has(neighbour)) {
                         return;
                     }
-                    const cost = this._stepCost(neighbour, player);
+                    const cost = this.stepCost(neighbour, player);
                     if (cost === null || cost > here) {
                         return;
                     }
@@ -84,13 +85,20 @@ class Supply {
             ((_c = (_b = (_a = this.options).needsSupply) === null || _b === void 0 ? void 0 : _b.call(_a, unit)) !== null && _c !== void 0 ? _c : unit.attack().value() > 0));
     }
     /**
-     * Counts a turn for each of `player`'s units that is cut off, and forgets it for each that isn't. The engine's told
-     *  of each: `supply:short` with the unit and for how many turns, and `supply:restored`.
+     * Counts a turn for each of `player`'s units that is cut off, and forgets it for each that is in supply. One at sea
+     *  is neither: it is no hungrier, and no better fed. The engine's told of each: `supply:short` with the unit and for
+     *  how many turns, and `supply:restored`.
      */
     count(player) {
-        const registry = this.registry(), reach = this.reach(player);
-        this._game.units.getByPlayer(player).forEach((unit) => {
+        const registry = this.registry(), units = this._game.units.getByPlayer(player);
+        // A war may have begun with an army already at a depot.
+        units.forEach((unit) => void this.take(unit));
+        const reach = this.reach(player);
+        units.forEach((unit) => {
             const shortage = registry.getByUnit(unit);
+            if (!unit.tile().isLand()) {
+                return;
+            }
             if (!this.needsSupply(unit) || reach.has(unit.tile())) {
                 if (shortage !== null) {
                     registry.unregister(shortage);
@@ -113,6 +121,25 @@ class Supply {
         if (shortage !== null) {
             this.registry().unregister(shortage);
         }
+    }
+    /** `unit` takes the depot it has come to, if it is an enemy's. Whether it did. */
+    take(unit) {
+        const depot = unit.destroyed() || unit.attack().value() <= 0
+            ? null
+            : this.depotAt(unit.tile());
+        if (depot === null || !this.isEnemy(depot.player(), unit.player())) {
+            return false;
+        }
+        const from = depot.player();
+        depot.setPlayer(unit.player());
+        this._game.engine.emit('supply:depot-taken', depot, from);
+        return true;
+    }
+    /** `player` is out of the game: nobody keeps their depots, which are burnt. */
+    abandon(player) {
+        this.depots()
+            .filter((depot) => depot.player() === player)
+            .forEach((depot) => void this._game.rules.process(Pillaged_1.default, depot.tile(), depot));
     }
     depots() {
         return this._game.tileImprovements
@@ -142,8 +169,8 @@ class Supply {
         var _a, _b, _c;
         return player !== other && ((_c = (_b = (_a = this.options).isEnemy) === null || _b === void 0 ? void 0 : _b.call(_a, player, other)) !== null && _c !== void 0 ? _c : true);
     }
-    // Where an enemy of `player`'s has a city, a depot, or a unit that can hold the road.
-    _blocked(player) {
+    /** Where supply can't pass: an enemy of `player`'s has a city, a depot, or a unit that can hold the road. */
+    blocked(player) {
         const blocked = new Set();
         this._game.players
             .entries()
@@ -165,7 +192,8 @@ class Supply {
         });
         return blocked;
     }
-    _stepCost(tile, player) {
+    /** What carrying supply on to `tile` costs, or `null` where it can't go. */
+    stepCost(tile, player) {
         return this.options.stepCost
             ? this.options.stepCost(tile, player)
             : tile.isLand()

@@ -1,4 +1,4 @@
-import { BuildDepot, COMPLETE } from './BuildDepot';
+import { BuildDepot, BuildingDepot } from './BuildDepot';
 import City from '@civ-clone/core-city/City';
 import Game from '@civ-clone/core-game/Game';
 import Move from '@civ-clone/base-unit-action-move/Move';
@@ -12,7 +12,8 @@ import Unit from '@civ-clone/core-unit/Unit';
 /**
  * How a computer player's armies mind their supply, for a game to register ahead of what else moves them:
  *
- * - near the end of its line, with an enemy about, an army stops to build a depot;
+ * - near the end of its line, an army stops to build a depot, if there is an enemy about or it has had to come back for
+ *   want of one;
  * - one that has been cut off for as long as it can carry goes back towards supply, unless there is an enemy's city
  *   near enough to take.
  *
@@ -26,6 +27,10 @@ export class SupplyStrategy extends Strategy {
     Player,
     { turn: number; reach: Map<Tile, number> }
   >();
+
+  // Those that ran short and turned back: they'd only do the same again with no depot to go on from. Not saved, so one
+  //  loaded on its way back may go out once more without.
+  private _returning = new WeakSet<Unit>();
 
   constructor(game: Game, supply: Supply) {
     super(game.rules);
@@ -56,11 +61,19 @@ export class SupplyStrategy extends Strategy {
       );
     }
 
-    return (
-      left <= this._supply.numbers.range / 3 &&
-      this._enemyCityWithin(unit, this._supply.numbers.range * 2) &&
-      this._build(unit)
-    );
+    if (
+      left > this._supply.numbers.range / 3 ||
+      !(
+        this._returning.has(unit) ||
+        this._enemyCityWithin(unit, this._supply.numbers.range * 2)
+      )
+    ) {
+      return false;
+    }
+
+    this._returning.delete(unit);
+
+    return this._build(unit);
   }
 
   private _reachOf(player: Player): Map<Tile, number> {
@@ -88,11 +101,7 @@ export class SupplyStrategy extends Strategy {
       build === undefined ||
       this._game.units
         .getByTile(unit.tile())
-        .some((other: Unit): boolean =>
-          this._game.pendingEffects
-            .getByTarget(other)
-            .some((effect): boolean => effect.handler() === COMPLETE)
-        )
+        .some((other: Unit): boolean => other.busy() instanceof BuildingDepot)
     ) {
       return false;
     }
@@ -102,10 +111,11 @@ export class SupplyStrategy extends Strategy {
     return true;
   }
 
-  // One step towards the nearest tile in supply, by a way a supply line could take.
+  // One step towards the nearest tile in supply, by a way a supply line could take, round any enemy.
   private _goBack(unit: Unit): boolean {
     const reach = this._reachOf(unit.player()),
       from = unit.tile(),
+      blocked = this._supply.blocked(unit.player()),
       cameFrom = new Map<Tile, Tile>([[from, from]]),
       // Further than it would be worth going.
       most = (this._supply.numbers.range * 2 + 1) ** 2;
@@ -116,7 +126,11 @@ export class SupplyStrategy extends Strategy {
 
       for (const tile of edge) {
         for (const neighbour of tile.getNeighbours()) {
-          if (cameFrom.has(neighbour) || !neighbour.isLand()) {
+          if (
+            cameFrom.has(neighbour) ||
+            blocked.has(neighbour) ||
+            this._supply.stepCost(neighbour, unit.player()) === null
+          ) {
             continue;
           }
 
@@ -156,6 +170,7 @@ export class SupplyStrategy extends Strategy {
     }
 
     unit.action(move);
+    this._returning.add(unit);
 
     return unit.tile() === step;
   }

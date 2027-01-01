@@ -34,17 +34,19 @@ can attack. A depot that is cut off supplies nobody.
 
 **An army that is cut off** lives on what it carries for 2 turns (`carried`). After that each turn takes 10% from its
 attack and defence (`weakerEach`), to half at the worst (`weakest`). It is counted as its player's turn starts, and is
-over as soon as a turn starts with it in supply. Only units on land that can attack need supply, unless `needsSupply`
-says otherwise.
+over as soon as a turn starts with it in supply. At sea it gets no worse and no better. Only units on land that can attack need supply, unless `needsSupply`
+says otherwise: a game with barbarians, who have no cities to be supplied from, should leave them out.
 
 **A depot** takes an army 2 turns to build, at least 4 tiles from its player's cities and other depots. It belongs to a
-player: an enemy army that comes to it takes it over, and can then pillage it. It goes if a city is founded on it.
+player: an enemy army that comes to it, or is there when war breaks out, takes it over, and can then pillage it. It goes
+if a city is founded on it, or its player is out of the game. Nothing comes of the work if, by the time it is done, there
+is a depot or a city too near (the `MayBuildDepot` rule).
 
 ## Computer players
 
-`SupplyStrategy` is for the armies of the players `automatic` names. Near the end of its line, with an enemy's city about,
-an army stops to build a depot. One that has used up what it carries goes back towards supply, unless there is a city
-near enough to take. Everything else it leaves to the strategies after it.
+`SupplyStrategy` is for the armies of the players `automatic` names. Near the end of its line, an army stops
+to build a depot if there is an enemy's city about. One that has used up what it carries goes back towards supply, round
+any enemy, unless there is a city near enough to take, and builds a depot where it comes to it. Everything else it leaves to the strategies after it.
 
 ## For a UI
 

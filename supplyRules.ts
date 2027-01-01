@@ -4,11 +4,13 @@ import { BuildDepot } from './BuildDepot';
 import City from '@civ-clone/core-city/City';
 import Created from '@civ-clone/core-city/Rules/Created';
 import Criterion from '@civ-clone/core-rule/Criterion';
+import Defeated from '@civ-clone/core-player/Rules/Defeated';
 import { Depot } from './Depot';
 import Effect from '@civ-clone/core-rule/Effect';
 import Game from '@civ-clone/core-game/Game';
 import High from '@civ-clone/core-rule/Priorities/High';
 import Low from '@civ-clone/core-rule/Priorities/Low';
+import MayBuildDepot from './Rules';
 import Moved from '@civ-clone/core-unit/Rules/Moved';
 import MovementCost from '@civ-clone/core-unit/Rules/MovementCost';
 import PillageTarget from '@civ-clone/base-unit-action-pillage/Rules/PillageTarget';
@@ -33,7 +35,9 @@ export const supplyRuleIds = (id: string) => ({
   build: `${id}:unit/action/build-depot`,
   buildTurns: `${id}:unit/movement-cost/build-depot`,
   city: `${id}:city/created/depot`,
+  defeated: `${id}:player/defeated/depots`,
   forget: `${id}:unit/destroyed/supply`,
+  mayBuild: `${id}:unit/may-build-depot/supply`,
   pillage: `${id}:tile-improvement/pillageable/depot`,
   pillageFirst: `${id}:unit/pillage-target/depot`,
   strength: `${id}:unit/strength/supply`,
@@ -88,7 +92,9 @@ export const supplyRules = (game: Game, supply: Supply, id: string): Rule[] => {
           to === from && from === unit.tile()
       ),
       new Criterion((unit: Unit): boolean => unit.moves().value() >= 0.1),
-      new Criterion((unit: Unit): boolean => supply.canBuildDepot(unit)),
+      new Criterion((unit: Unit): boolean =>
+        game.rules.process(MayBuildDepot, unit).every((may) => may)
+      ),
       new Effect(
         (unit: Unit, to: Tile, from: Tile = unit.tile()): UnitAction =>
           new BuildDepot(
@@ -109,25 +115,21 @@ export const supplyRules = (game: Game, supply: Supply, id: string): Rule[] => {
       ),
       new Effect((): number => supply.numbers.depotTurns)
     ),
-    // An enemy army that comes to a depot eats from it.
+    // An enemy army that comes to a depot eats from it. After whatever else a move does, and asked only then: a move
+    //  on to it in peacetime is what makes an enemy of them.
     new Moved(
       ids.taken,
-      new Criterion((unit: Unit): boolean => {
-        const depot = unit.destroyed() ? null : supply.depotAt(unit.tile());
-
-        return (
-          depot !== null &&
-          unit.attack().value() > 0 &&
-          supply.isEnemy(depot.player(), unit.player())
-        );
-      }),
-      new Effect((unit: Unit): void => {
-        const depot = supply.depotAt(unit.tile())!,
-          from = depot.player();
-
-        depot.setPlayer(unit.player());
-        game.engine.emit('supply:depot-taken', depot, from);
-      })
+      new Low(),
+      new Criterion((unit: Unit): boolean => !unit.destroyed()),
+      new Effect((unit: Unit): void => void supply.take(unit))
+    ),
+    new MayBuildDepot(
+      ids.mayBuild,
+      new Effect((unit: Unit): boolean => supply.canBuildDepot(unit))
+    ),
+    new Defeated(
+      ids.defeated,
+      new Effect((player: Player): void => supply.abandon(player))
     ),
     new Pillageable(
       ids.pillage,

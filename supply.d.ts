@@ -60,18 +60,25 @@ export declare class Supply {
   weakness(unit: Unit): number;
   needsSupply(unit: Unit): boolean;
   /**
-   * Counts a turn for each of `player`'s units that is cut off, and forgets it for each that isn't. The engine's told
-   *  of each: `supply:short` with the unit and for how many turns, and `supply:restored`.
+   * Counts a turn for each of `player`'s units that is cut off, and forgets it for each that is in supply. One at sea
+   *  is neither: it is no hungrier, and no better fed. The engine's told of each: `supply:short` with the unit and for
+   *  how many turns, and `supply:restored`.
    */
   count(player: Player): void;
   /** Forgets a unit that is gone. */
   forget(unit: Unit): void;
+  /** `unit` takes the depot it has come to, if it is an enemy's. Whether it did. */
+  take(unit: Unit): boolean;
+  /** `player` is out of the game: nobody keeps their depots, which are burnt. */
+  abandon(player: Player): void;
   depots(): Depot[];
   depotAt(tile: Tile): Depot | null;
   /** Whether `unit` may build a depot where it is: on land, and far enough from its player's cities and other depots. */
   canBuildDepot(unit: Unit): boolean;
   isEnemy(player: Player, other: Player): boolean;
-  private _blocked;
-  private _stepCost;
+  /** Where supply can't pass: an enemy of `player`'s has a city, a depot, or a unit that can hold the road. */
+  blocked(player: Player): Set<Tile>;
+  /** What carrying supply on to `tile` costs, or `null` where it can't go. */
+  stepCost(tile: Tile, player: Player): number | null;
 }
 export default Supply;

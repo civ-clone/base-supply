@@ -1,6 +1,7 @@
 import City from '@civ-clone/core-city/City';
 import { Depot } from './Depot';
 import Game from '@civ-clone/core-game/Game';
+import Pillaged from '@civ-clone/core-tile-improvement/Rules/Pillaged';
 import Player from '@civ-clone/core-player/Player';
 import { Shortage, ShortageRegistry, shortages } from './Shortage';
 import Tile from '@civ-clone/core-world/Tile';
@@ -85,7 +86,7 @@ export class Supply {
           .filter((depot: Depot): boolean => supplies(depot.player()))
           .map((depot: Depot): Tile => depot.tile())
       ),
-      blocked = this._blocked(player);
+      blocked = this.blocked(player);
 
     // Each tile whose reach has grown, to go on from: a tile may be come to again, by a better way.
     let edge: Tile[] = this._game.cities
@@ -108,7 +109,7 @@ export class Supply {
             return;
           }
 
-          const cost = this._stepCost(neighbour, player);
+          const cost = this.stepCost(neighbour, player);
 
           if (cost === null || cost > here) {
             return;
@@ -153,15 +154,25 @@ export class Supply {
   }
 
   /**
-   * Counts a turn for each of `player`'s units that is cut off, and forgets it for each that isn't. The engine's told
-   *  of each: `supply:short` with the unit and for how many turns, and `supply:restored`.
+   * Counts a turn for each of `player`'s units that is cut off, and forgets it for each that is in supply. One at sea
+   *  is neither: it is no hungrier, and no better fed. The engine's told of each: `supply:short` with the unit and for
+   *  how many turns, and `supply:restored`.
    */
   count(player: Player): void {
     const registry = this.registry(),
-      reach = this.reach(player);
+      units = this._game.units.getByPlayer(player);
 
-    this._game.units.getByPlayer(player).forEach((unit: Unit): void => {
+    // A war may have begun with an army already at a depot.
+    units.forEach((unit: Unit): void => void this.take(unit));
+
+    const reach = this.reach(player);
+
+    units.forEach((unit: Unit): void => {
       const shortage = registry.getByUnit(unit);
+
+      if (!unit.tile().isLand()) {
+        return;
+      }
 
       if (!this.needsSupply(unit) || reach.has(unit.tile())) {
         if (shortage !== null) {
@@ -189,6 +200,35 @@ export class Supply {
     if (shortage !== null) {
       this.registry().unregister(shortage);
     }
+  }
+
+  /** `unit` takes the depot it has come to, if it is an enemy's. Whether it did. */
+  take(unit: Unit): boolean {
+    const depot =
+      unit.destroyed() || unit.attack().value() <= 0
+        ? null
+        : this.depotAt(unit.tile());
+
+    if (depot === null || !this.isEnemy(depot.player(), unit.player())) {
+      return false;
+    }
+
+    const from = depot.player();
+
+    depot.setPlayer(unit.player());
+    this._game.engine.emit('supply:depot-taken', depot, from);
+
+    return true;
+  }
+
+  /** `player` is out of the game: nobody keeps their depots, which are burnt. */
+  abandon(player: Player): void {
+    this.depots()
+      .filter((depot: Depot): boolean => depot.player() === player)
+      .forEach(
+        (depot: Depot): void =>
+          void this._game.rules.process(Pillaged, depot.tile(), depot)
+      );
   }
 
   depots(): Depot[] {
@@ -237,8 +277,8 @@ export class Supply {
     return player !== other && (this.options.isEnemy?.(player, other) ?? true);
   }
 
-  // Where an enemy of `player`'s has a city, a depot, or a unit that can hold the road.
-  private _blocked(player: Player): Set<Tile> {
+  /** Where supply can't pass: an enemy of `player`'s has a city, a depot, or a unit that can hold the road. */
+  blocked(player: Player): Set<Tile> {
     const blocked = new Set<Tile>();
 
     this._game.players
@@ -264,7 +304,8 @@ export class Supply {
     return blocked;
   }
 
-  private _stepCost(tile: Tile, player: Player): number | null {
+  /** What carrying supply on to `tile` costs, or `null` where it can't go. */
+  stepCost(tile: Tile, player: Player): number | null {
     return this.options.stepCost
       ? this.options.stepCost(tile, player)
       : tile.isLand()

@@ -4,6 +4,9 @@ import setUp, { Foot, Settlers, automatic, reload } from './lib/setUp';
 import Game from '@civ-clone/core-game/Game';
 import Pillageable from '@civ-clone/base-unit-action-pillage/Rules/Pillageable';
 import PillageTarget from '@civ-clone/base-unit-action-pillage/Rules/PillageTarget';
+import Defeated from '@civ-clone/core-player/Rules/Defeated';
+import Effect from '@civ-clone/core-rule/Effect';
+import Moved from '@civ-clone/core-unit/Rules/Moved';
 import Player from '@civ-clone/core-player/Player';
 import PlayerAction from '@civ-clone/core-player/PlayerAction';
 import Strength from '@civ-clone/core-unit/Rules/Strength';
@@ -195,6 +198,64 @@ describe('supply', (): void => {
       expect(supply.depots()).to.have.length(1);
     });
 
+    it('should be one where two armies build it, and none where there is no longer room', async (): Promise<void> => {
+      const { game, supply, cao, unit, city } = await setUp(),
+        armies = [unit(cao, Foot, 5, 4), unit(cao, Foot, 5, 4)],
+        beside = unit(cao, Foot, 6, 4),
+        late = unit(cao, Foot, 11, 4);
+
+      [...armies, beside, late].forEach((army) =>
+        expect(build(army)).to.equal(true)
+      );
+      city(cao, 'Wan', 11, 4);
+      [...armies, beside, late].forEach((army) => finish(game, army));
+
+      // All of them, in the order they began.
+      expect(
+        supply.depots().map((one) => [one.tile().x(), one.tile().y()])
+      ).to.deep.equal([[5, 4]]);
+      expect(beside.busy()).to.equal(null);
+    });
+
+    it('should be taken where coming to it is what starts the war, or the war starts later', async (): Promise<void> => {
+      let war = false;
+
+      const { game, supply, cao, yuan, unit, depot } = await setUp({
+          isEnemy: () => war,
+        }),
+        wuchao = depot(yuan, 5, 4),
+        raider = unit(cao, Foot, 4, 4);
+
+      // As a rule set ends a peace once the move is made.
+      game.rules.register(
+        new Moved(
+          new Effect((): void => {
+            war = true;
+          })
+        )
+      );
+      raider.action(raider.actions(wuchao.tile())[0]);
+      expect(wuchao.player() === cao).to.equal(true);
+
+      war = false;
+      const guest = unit(yuan, Foot, 5, 4);
+
+      expect(supply.take(guest)).to.equal(false);
+      war = true;
+      startTurn(game, yuan);
+      expect(wuchao.player() === yuan).to.equal(true);
+    });
+
+    it('should go with their player', async (): Promise<void> => {
+      const { game, supply, cao, yuan, depot } = await setUp();
+
+      depot(cao, 5, 4);
+      depot(yuan, 9, 4);
+      depot(yuan, 9, 8);
+      game.rules.process(Defeated, yuan, cao);
+      expect(supply.depots().map((one) => one.tile().x())).to.deep.equal([5]);
+    });
+
     it('should go when a city is founded on it', async (): Promise<void> => {
       const { supply, cao, city, depot } = await setUp();
 
@@ -202,6 +263,20 @@ describe('supply', (): void => {
       city(cao, 'Wan', 5, 4);
       expect(supply.depots()).to.deep.equal([]);
     });
+  });
+
+  it('should leave an army at sea as it was', async (): Promise<void> => {
+    const { game, supply, cao, unit, city, at } = await setUp(),
+      army = unit(cao, Foot, 13, 4);
+
+    city(cao, 'Xuchang', 1, 4);
+    startTurn(game, cao, 4);
+    army.setTile(at(14, 4));
+    startTurn(game, cao, 2);
+    expect(supply.turnsShort(army)).to.equal(4);
+    army.setTile(at(13, 4));
+    startTurn(game, cao);
+    expect(supply.turnsShort(army)).to.equal(5);
   });
 
   describe('seeing to itself', (): void => {
@@ -231,6 +306,44 @@ describe('supply', (): void => {
       city(yuan, 'Ye', 12, 4);
       expect(strategy.attempt(turnOf(army))).to.equal(true);
       expect(strategy.attempt(turnOf(other)), 'another').to.equal(false);
+      finish(game, army);
+      expect(supply.depots()).to.have.length(1);
+    });
+
+    it('should build however often one was begun and left', async (): Promise<void> => {
+      const { strategy, cao, yuan, city, unit } = await setUp(),
+        army = unit(cao, Foot, 5, 4);
+
+      automatic.add(cao.id());
+      city(cao, 'Xuchang', 1, 4);
+      city(yuan, 'Ye', 12, 4);
+      strategy.attempt(turnOf(army));
+      army.setActive();
+      army.setBusy();
+      army.moves().set(1, 'test');
+      expect(strategy.attempt(turnOf(army))).to.equal(true);
+    });
+
+    it('should build a depot where it comes back to supply, and go round an enemy on the way', async (): Promise<void> => {
+      const { game, supply, strategy, cao, yuan, city, unit } = await setUp(),
+        army = unit(cao, Foot, 8, 4);
+
+      automatic.add(cao.id());
+      city(cao, 'Xuchang', 1, 4);
+      unit(yuan, Foot, 7, 4);
+      startTurn(game, cao, 2);
+
+      for (let turn = 0; turn < 4 && !army.busy(); turn++) {
+        game.turn.increment();
+        army.moves().set(1, 'test');
+        expect(strategy.attempt(turnOf(army))).to.equal(true);
+        expect(
+          [army.tile().x(), army.tile().y()],
+          'not through the enemy'
+        ).to.not.deep.equal([7, 4]);
+        startTurn(game, cao);
+      }
+
       finish(game, army);
       expect(supply.depots()).to.have.length(1);
     });

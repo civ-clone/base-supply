@@ -2,6 +2,7 @@ import Busy from '@civ-clone/core-unit/Rules/Busy';
 import { BusyContext } from '@civ-clone/core-unit/BusyRegistry';
 import DelayedAction from '@civ-clone/core-unit/DelayedAction';
 import { Depot } from './Depot';
+import MayBuildDepot from './Rules';
 import Moved from '@civ-clone/core-unit/Rules/Moved';
 import MovementCost from '@civ-clone/core-unit/Rules/MovementCost';
 import Unit from '@civ-clone/core-unit/Unit';
@@ -40,7 +41,14 @@ registerDelayedAction({
       context.pendingEffects
     ),
   complete: (unit: Unit, pendingEffect, action) => {
-    new Depot(unit.tile(), unit.player(), action.ruleRegistry());
+    if (
+      action
+        .ruleRegistry()
+        .process(MayBuildDepot, unit)
+        .every((may: boolean): boolean => may)
+    ) {
+      new Depot(unit.tile(), unit.player(), action.ruleRegistry());
+    }
   },
 });
 

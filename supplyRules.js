@@ -5,10 +5,12 @@ const Action_1 = require("@civ-clone/core-unit/Rules/Action");
 const BuildDepot_1 = require("./BuildDepot");
 const Created_1 = require("@civ-clone/core-city/Rules/Created");
 const Criterion_1 = require("@civ-clone/core-rule/Criterion");
+const Defeated_1 = require("@civ-clone/core-player/Rules/Defeated");
 const Depot_1 = require("./Depot");
 const Effect_1 = require("@civ-clone/core-rule/Effect");
 const High_1 = require("@civ-clone/core-rule/Priorities/High");
 const Low_1 = require("@civ-clone/core-rule/Priorities/Low");
+const Rules_1 = require("./Rules");
 const Moved_1 = require("@civ-clone/core-unit/Rules/Moved");
 const MovementCost_1 = require("@civ-clone/core-unit/Rules/MovementCost");
 const PillageTarget_1 = require("@civ-clone/base-unit-action-pillage/Rules/PillageTarget");
@@ -24,7 +26,9 @@ const supplyRuleIds = (id) => ({
     build: `${id}:unit/action/build-depot`,
     buildTurns: `${id}:unit/movement-cost/build-depot`,
     city: `${id}:city/created/depot`,
+    defeated: `${id}:player/defeated/depots`,
     forget: `${id}:unit/destroyed/supply`,
+    mayBuild: `${id}:unit/may-build-depot/supply`,
     pillage: `${id}:tile-improvement/pillageable/depot`,
     pillageFirst: `${id}:unit/pillage-target/depot`,
     strength: `${id}:unit/strength/supply`,
@@ -49,19 +53,13 @@ const supplyRules = (game, supply, id) => {
                 defence.subtract(defence.value() * defending, exports.CUT_OFF);
             }
         })),
-        new Action_1.default(ids.build, new Criterion_1.default((unit, to, from = unit.tile()) => to === from && from === unit.tile()), new Criterion_1.default((unit) => unit.moves().value() >= 0.1), new Criterion_1.default((unit) => supply.canBuildDepot(unit)), new Effect_1.default((unit, to, from = unit.tile()) => new BuildDepot_1.BuildDepot(from, to, unit, game.rules, game.turn, game.pendingEffects))),
+        new Action_1.default(ids.build, new Criterion_1.default((unit, to, from = unit.tile()) => to === from && from === unit.tile()), new Criterion_1.default((unit) => unit.moves().value() >= 0.1), new Criterion_1.default((unit) => game.rules.process(Rules_1.default, unit).every((may) => may)), new Effect_1.default((unit, to, from = unit.tile()) => new BuildDepot_1.BuildDepot(from, to, unit, game.rules, game.turn, game.pendingEffects))),
         new MovementCost_1.default(ids.buildTurns, new Criterion_1.default((unit, action) => action instanceof BuildDepot_1.BuildDepot), new Effect_1.default(() => supply.numbers.depotTurns)),
-        // An enemy army that comes to a depot eats from it.
-        new Moved_1.default(ids.taken, new Criterion_1.default((unit) => {
-            const depot = unit.destroyed() ? null : supply.depotAt(unit.tile());
-            return (depot !== null &&
-                unit.attack().value() > 0 &&
-                supply.isEnemy(depot.player(), unit.player()));
-        }), new Effect_1.default((unit) => {
-            const depot = supply.depotAt(unit.tile()), from = depot.player();
-            depot.setPlayer(unit.player());
-            game.engine.emit('supply:depot-taken', depot, from);
-        })),
+        // An enemy army that comes to a depot eats from it. After whatever else a move does, and asked only then: a move
+        //  on to it in peacetime is what makes an enemy of them.
+        new Moved_1.default(ids.taken, new Low_1.default(), new Criterion_1.default((unit) => !unit.destroyed()), new Effect_1.default((unit) => void supply.take(unit))),
+        new Rules_1.default(ids.mayBuild, new Effect_1.default((unit) => supply.canBuildDepot(unit))),
+        new Defeated_1.default(ids.defeated, new Effect_1.default((player) => supply.abandon(player))),
         new Pillageable_1.default(ids.pillage, new Criterion_1.default(isDepot), new Effect_1.default(() => true)),
         // Before the road it stands on.
         new PillageTarget_1.default(ids.pillageFirst, new High_1.default(), new Criterion_1.default((unit, tile, candidates) => candidates.some(isDepot)), new Effect_1.default((unit, tile, candidates) => candidates.find(isDepot))),

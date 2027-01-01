@@ -4,6 +4,7 @@ exports.BuildDepot = exports.BuildingDepot = exports.COMPLETE = void 0;
 const Busy_1 = require("@civ-clone/core-unit/Rules/Busy");
 const DelayedAction_1 = require("@civ-clone/core-unit/DelayedAction");
 const Depot_1 = require("./Depot");
+const Rules_1 = require("./Rules");
 const Moved_1 = require("@civ-clone/core-unit/Rules/Moved");
 const MovementCost_1 = require("@civ-clone/core-unit/Rules/MovementCost");
 const registerDelayedAction_1 = require("@civ-clone/core-unit/registerDelayedAction");
@@ -30,7 +31,12 @@ exports.BuildDepot = BuildDepot;
     handler: exports.COMPLETE,
     action: (unit, context) => new BuildDepot(unit.tile(), unit.tile(), unit, context.rules, context.turn, context.pendingEffects),
     complete: (unit, pendingEffect, action) => {
-        new Depot_1.Depot(unit.tile(), unit.player(), action.ruleRegistry());
+        if (action
+            .ruleRegistry()
+            .process(Rules_1.default, unit)
+            .every((may) => may)) {
+            new Depot_1.Depot(unit.tile(), unit.player(), action.ruleRegistry());
+        }
     },
 });
 exports.default = BuildDepot;

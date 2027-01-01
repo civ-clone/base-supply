@@ -1,11 +1,13 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.supplyRules = exports.supplyRuleIds = exports.SupplyStrategy = exports.Supply = exports.NUMBERS = exports.shortages = exports.ShortageRegistry = exports.Shortage = exports.Depot = exports.BuildingDepot = exports.BuildDepot = void 0;
+exports.supplyRules = exports.supplyRuleIds = exports.SupplyStrategy = exports.Supply = exports.NUMBERS = exports.shortages = exports.ShortageRegistry = exports.Shortage = exports.MayBuildDepot = exports.Depot = exports.BuildingDepot = exports.BuildDepot = void 0;
 var BuildDepot_1 = require("./BuildDepot");
 Object.defineProperty(exports, "BuildDepot", { enumerable: true, get: function () { return BuildDepot_1.BuildDepot; } });
 Object.defineProperty(exports, "BuildingDepot", { enumerable: true, get: function () { return BuildDepot_1.BuildingDepot; } });
 var Depot_1 = require("./Depot");
 Object.defineProperty(exports, "Depot", { enumerable: true, get: function () { return Depot_1.Depot; } });
+var Rules_1 = require("./Rules");
+Object.defineProperty(exports, "MayBuildDepot", { enumerable: true, get: function () { return Rules_1.MayBuildDepot; } });
 var Shortage_1 = require("./Shortage");
 Object.defineProperty(exports, "Shortage", { enumerable: true, get: function () { return Shortage_1.Shortage; } });
 Object.defineProperty(exports, "ShortageRegistry", { enumerable: true, get: function () { return Shortage_1.ShortageRegistry; } });
