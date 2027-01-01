@@ -37,7 +37,8 @@ attack and defence (`weakerEach`), to half at the worst (`weakest`). It is count
 over as soon as a turn starts with it in supply. At sea it gets no worse and no better. Only units on land that can attack need supply, unless `needsSupply`
 says otherwise: a game with barbarians, who have no cities to be supplied from, should leave them out.
 
-**A depot** takes an army 2 turns to build, at least 4 tiles from its player's cities and other depots. It belongs to a
+**A depot** takes an army 2 turns to build, at least 4 tiles from its player's cities and other depots, and where supply
+still comes: one beyond it would feed nobody. It belongs to a
 player: an enemy army that comes to it, or is there when war breaks out, takes it over, and can then pillage it. As with a road, nothing
 keeps anybody else from pillaging one they stand on. It goes
 if a city is founded on it, or its player is out of the game. Nothing comes of the work if, by the time it is done, there
@@ -51,8 +52,11 @@ any enemy, unless there is a city near enough to take, and builds a depot where 
 
 ## For a UI
 
-`reach(player)` gives every tile in supply and how much further supply could go from it. The engine emits
-`supply:short` (the unit, and for how many turns), `supply:restored` (the unit) and `supply:depot-taken` (the depot, and
+`lastReach(player)` gives every tile in supply as their armies were last counted (or a depot last changed hands), and how much further supply could go
+from it; `reach(player)` works that out afresh. Neither is saved with a game, so read `lastReach` when one is loaded, and go by
+`supply:reach` after that. `turnsShort(unit)` and `weakness(unit)` say how an army is faring. The
+engine emits `supply:reach` (the player, and the tiles whose reach has changed),
+`supply:short` (the unit, and for how many turns), `supply:cut-off` (the player, and all their units newly cut off), `supply:restored` (the unit) and `supply:depot-taken` (the depot, and
 whose it was).
 
 ## Building and testing

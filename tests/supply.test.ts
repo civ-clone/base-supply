@@ -11,6 +11,7 @@ import Player from '@civ-clone/core-player/Player';
 import PlayerAction from '@civ-clone/core-player/PlayerAction';
 import Strength from '@civ-clone/core-unit/Rules/Strength';
 import TurnStart from '@civ-clone/core-player/Rules/TurnStart';
+import Tile from '@civ-clone/core-world/Tile';
 import Unit from '@civ-clone/core-unit/Unit';
 import { expect } from 'chai';
 
@@ -78,6 +79,51 @@ describe('supply', (): void => {
       expect(reach.has(at(11, 4)), 'along the road').to.equal(true);
       expect(reach.has(at(12, 4))).to.equal(false);
       expect(reach.has(at(1, 7)), 'off it').to.equal(false);
+    });
+
+    it('should tell once of everyone newly cut off', async (): Promise<void> => {
+      const { game, cao, city, unit } = await setUp(),
+        told: number[] = [];
+
+      game.engine.on('supply:cut-off', (_: Player, units: Unit[]) =>
+        told.push(units.length)
+      );
+      city(cao, 'Xuchang', 1, 4);
+      [unit(cao, Foot, 11, 4), unit(cao, Foot, 12, 4), unit(cao, Foot, 2, 4)];
+      startTurn(game, cao, 3);
+      expect(told).to.deep.equal([2]);
+    });
+
+    it('should be known as it was last counted, and tell of each tile that changes', async (): Promise<void> => {
+      const { game, supply, cao, yuan, city, depot, unit, at } = await setUp(),
+        told: [string, number, boolean][] = [];
+
+      game.engine.on('supply:reach', (player: Player, tiles: Tile[]) =>
+        told.push([player.id(), tiles.length, tiles.includes(at(10, 4))])
+      );
+      city(cao, 'Xuchang', 1, 4);
+
+      const before = supply.lastReach(cao);
+
+      expect(before.has(at(6, 4))).to.equal(true);
+      depot(cao, 5, 4);
+      expect(supply.lastReach(cao) === before, 'not until counted').to.equal(
+        true
+      );
+
+      startTurn(game, cao);
+      expect(supply.lastReach(cao).get(at(10, 4))).to.equal(0);
+      expect(told).to.have.length(1);
+      expect([told[0][0] === cao.id(), told[0][2]]).to.deep.equal([true, true]);
+
+      // Nothing has changed.
+      startTurn(game, cao);
+      expect(told).to.have.length(1);
+
+      // An enemy takes the depot.
+      supply.take(unit(yuan, Foot, 5, 4));
+      expect(told.slice(1).map(([player]) => player)).to.include(cao.id());
+      expect(supply.lastReach(cao).has(at(10, 4))).to.equal(false);
     });
 
     it('should go on from a depot only while that is in supply', async (): Promise<void> => {
@@ -173,6 +219,7 @@ describe('supply', (): void => {
       city(cao, 'Xuchang', 1, 4);
       expect(build(unit(cao, Foot, 3, 4)), 'beside a city').to.equal(false);
       expect(build(unit(cao, Settlers, 5, 5)), 'by settlers').to.equal(false);
+      expect(build(unit(cao, Foot, 9, 4)), 'beyond supply').to.equal(false);
       expect(build(army)).to.equal(true);
       expect(supply.depotAt(army.tile())).to.equal(null);
       finish(game, army);
@@ -180,6 +227,27 @@ describe('supply', (): void => {
       expect(supply.depotAt(army.tile())!.player()).to.equal(cao);
       expect(build(unit(cao, Foot, 7, 4)), 'beside a depot').to.equal(false);
       depot(cao, 12, 1);
+    });
+
+    it('should be for where supply comes now, and not as the turn started', async (): Promise<void> => {
+      const { supply, cao, yuan, city, depot, unit } = await setUp(),
+        offered = (one: Unit): boolean =>
+          one.actions().some((action) => action instanceof BuildDepot);
+
+      city(cao, 'Xuchang', 1, 4);
+
+      const first = depot(cao, 5, 4),
+        army = unit(cao, Foot, 9, 4),
+        line = Array.from({ length: 9 }, (_, y) => unit(yuan, Foot, 3, y));
+
+      supply.count(cao);
+      expect(offered(army), 'cut off').to.equal(false);
+      line.forEach((one) => one.destroy());
+      expect(supply.reach(cao).has(army.tile()), 'reached').to.equal(true);
+      expect(offered(army), 'fought open').to.equal(true);
+      supply.count(cao);
+      first.setPlayer(yuan);
+      expect(offered(army), 'its depot lost').to.equal(false);
     });
 
     it('should be the enemy’s who comes to it, and can be burnt', async (): Promise<void> => {
@@ -204,6 +272,8 @@ describe('supply', (): void => {
         beside = unit(cao, Foot, 6, 4),
         late = unit(cao, Foot, 11, 4);
 
+      city(cao, 'Xuchang', 1, 4);
+      city(cao, 'Xiapi', 14, 8);
       [...armies, beside, late].forEach((army) =>
         expect(build(army)).to.equal(true)
       );

@@ -53,7 +53,10 @@ const supplyRules = (game, supply, id) => {
                 defence.subtract(defence.value() * defending, exports.CUT_OFF);
             }
         })),
-        new Action_1.default(ids.build, new Criterion_1.default((unit, to, from = unit.tile()) => to === from && from === unit.tile()), new Criterion_1.default((unit) => unit.moves().value() >= 0.1), new Criterion_1.default((unit) => game.rules.process(Rules_1.default, unit).every((may) => may)), new Effect_1.default((unit, to, from = unit.tile()) => new BuildDepot_1.BuildDepot(from, to, unit, game.rules, game.turn, game.pendingEffects))),
+        new Action_1.default(ids.build, new Criterion_1.default((unit, to, from = unit.tile()) => to === from && from === unit.tile()), new Criterion_1.default((unit) => unit.moves().value() >= 0.1), new Criterion_1.default((unit) => game.rules.process(Rules_1.default, unit).every((may) => may)), 
+        // One that no supply comes to would feed nobody. Asked last, and afresh, as the line may have been cut or fought
+        //  open since the turn started. It isn't asked of one under way, which the enemy may cut off.
+        new Criterion_1.default((unit) => supply.reach(unit.player()).has(unit.tile())), new Effect_1.default((unit, to, from = unit.tile()) => new BuildDepot_1.BuildDepot(from, to, unit, game.rules, game.turn, game.pendingEffects))),
         new MovementCost_1.default(ids.buildTurns, new Criterion_1.default((unit, action) => action instanceof BuildDepot_1.BuildDepot), new Effect_1.default(() => supply.numbers.depotTurns)),
         // An enemy army that comes to a depot eats from it. After whatever else a move does, and asked only then: a move
         //  on to it in peacetime is what makes an enemy of them.

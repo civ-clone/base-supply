@@ -95,6 +95,11 @@ export const supplyRules = (game: Game, supply: Supply, id: string): Rule[] => {
       new Criterion((unit: Unit): boolean =>
         game.rules.process(MayBuildDepot, unit).every((may) => may)
       ),
+      // One that no supply comes to would feed nobody. Asked last, and afresh, as the line may have been cut or fought
+      //  open since the turn started. It isn't asked of one under way, which the enemy may cut off.
+      new Criterion((unit: Unit): boolean =>
+        supply.reach(unit.player()).has(unit.tile())
+      ),
       new Effect(
         (unit: Unit, to: Tile, from: Tile = unit.tile()): UnitAction =>
           new BuildDepot(
