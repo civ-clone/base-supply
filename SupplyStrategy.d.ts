@@ -12,16 +12,16 @@ import { Supply } from './supply';
  * Any other it leaves to the strategies after it.
  */
 export declare class SupplyStrategy extends Strategy {
-    private _game;
-    private _supply;
-    private _reach;
-    constructor(game: Game, supply: Supply);
-    handles(action: PlayerAction): boolean;
-    attempt(action: PlayerAction): boolean;
-    private _reachOf;
-    private _build;
-    private _goBack;
-    private _stepTowards;
-    private _enemyCityWithin;
+  private _game;
+  private _supply;
+  private _reach;
+  constructor(game: Game, supply: Supply);
+  handles(action: PlayerAction): boolean;
+  attempt(action: PlayerAction): boolean;
+  private _reachOf;
+  private _build;
+  private _goBack;
+  private _stepTowards;
+  private _enemyCityWithin;
 }
 export default SupplyStrategy;
