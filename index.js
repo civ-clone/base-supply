@@ -1,0 +1,21 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.supplyRules = exports.supplyRuleIds = exports.SupplyStrategy = exports.Supply = exports.NUMBERS = exports.shortages = exports.ShortageRegistry = exports.Shortage = exports.Depot = exports.BuildingDepot = exports.BuildDepot = void 0;
+var BuildDepot_1 = require("./BuildDepot");
+Object.defineProperty(exports, "BuildDepot", { enumerable: true, get: function () { return BuildDepot_1.BuildDepot; } });
+Object.defineProperty(exports, "BuildingDepot", { enumerable: true, get: function () { return BuildDepot_1.BuildingDepot; } });
+var Depot_1 = require("./Depot");
+Object.defineProperty(exports, "Depot", { enumerable: true, get: function () { return Depot_1.Depot; } });
+var Shortage_1 = require("./Shortage");
+Object.defineProperty(exports, "Shortage", { enumerable: true, get: function () { return Shortage_1.Shortage; } });
+Object.defineProperty(exports, "ShortageRegistry", { enumerable: true, get: function () { return Shortage_1.ShortageRegistry; } });
+Object.defineProperty(exports, "shortages", { enumerable: true, get: function () { return Shortage_1.shortages; } });
+var supply_1 = require("./supply");
+Object.defineProperty(exports, "NUMBERS", { enumerable: true, get: function () { return supply_1.NUMBERS; } });
+Object.defineProperty(exports, "Supply", { enumerable: true, get: function () { return supply_1.Supply; } });
+var SupplyStrategy_1 = require("./SupplyStrategy");
+Object.defineProperty(exports, "SupplyStrategy", { enumerable: true, get: function () { return SupplyStrategy_1.SupplyStrategy; } });
+var supplyRules_1 = require("./supplyRules");
+Object.defineProperty(exports, "supplyRuleIds", { enumerable: true, get: function () { return supplyRules_1.supplyRuleIds; } });
+Object.defineProperty(exports, "supplyRules", { enumerable: true, get: function () { return supplyRules_1.supplyRules; } });
+//# sourceMappingURL=index.js.map

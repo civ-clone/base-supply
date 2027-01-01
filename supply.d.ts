@@ -1,0 +1,77 @@
+import { Depot } from './Depot';
+import Game from '@civ-clone/core-game/Game';
+import Player from '@civ-clone/core-player/Player';
+import { ShortageRegistry } from './Shortage';
+import Tile from '@civ-clone/core-world/Tile';
+import Unit from '@civ-clone/core-unit/Unit';
+export type SupplyNumbers = {
+  /** How far supply goes from a city or a depot, as the sum of `stepCost` along the way. */
+  range: number;
+  /** For how many turns an army lives on what it carries, before it is any weaker. */
+  carried: number;
+  /** How much weaker each turn after those makes it, as a share of its strength. */
+  weakerEach: number;
+  /** And the most it is weakened by. */
+  weakest: number;
+  /** How many turns a depot takes to build. */
+  depotTurns: number;
+  /** The fewest tiles between one player's depots, and between a depot and their cities. */
+  depotsApart: number;
+};
+/** First guesses, for a game to change. */
+export declare const NUMBERS: SupplyNumbers;
+export type SupplyOptions = {
+  numbers?: Partial<SupplyNumbers>;
+  /** What carrying supply on to `tile` costs, or `null` where it can't go. 1 on land and never by water, if not given. */
+  stepCost?: (tile: Tile, player: Player) => number | null;
+  /** Whether `other` cuts `player`'s lines: everyone else does, if not given. */
+  isEnemy?: (player: Player, other: Player) => boolean;
+  /** Whether `player` is supplied from `other`'s cities and depots too, as an ally might be. Nobody, if not given. */
+  shares?: (player: Player, other: Player) => boolean;
+  /** Which units need supply: those on land that can attack, if not given. */
+  needsSupply?: (unit: Unit) => boolean;
+  /** Which units can build a depot: the same, if not given. */
+  buildsDepots?: (unit: Unit) => boolean;
+  /** Whose armies see to their own supply (`SupplyStrategy`): computer players'. Nobody's, if not given. */
+  automatic?: (player: Player) => boolean;
+};
+/**
+ * A game's supply lines: how far they reach, who is beyond them, and what that does. Made once for a game, and given to
+ *  `supplyRules`. What there is to save is in the game's `ShortageRegistry`, and the depots on its map.
+ *
+ * Supply goes out from a player's cities over land, tile by tile, as far as `range`, and again as far from each depot
+ *  it reaches. It doesn't pass a tile an enemy's unit, city or depot is on: an army across the road cuts off what is
+ *  beyond it, and a depot cut off is no use.
+ */
+export declare class Supply {
+  readonly numbers: SupplyNumbers;
+  readonly options: SupplyOptions;
+  private _game;
+  constructor(game: Game, options?: SupplyOptions);
+  registry(): ShortageRegistry;
+  /**
+   * Every tile `player` is supplied on, and how much further supply could go from it. Worked out afresh each time, in
+   *  one search of the map from all their cities: ask once and keep the answer while nothing moves.
+   */
+  reach(player: Player): Map<Tile, number>;
+  /** For how many turns `unit` has been cut off: 0 in supply. */
+  turnsShort(unit: Unit): number;
+  /** How much weaker `unit` is for being cut off, as a share of its strength. */
+  weakness(unit: Unit): number;
+  needsSupply(unit: Unit): boolean;
+  /**
+   * Counts a turn for each of `player`'s units that is cut off, and forgets it for each that isn't. The engine's told
+   *  of each: `supply:short` with the unit and for how many turns, and `supply:restored`.
+   */
+  count(player: Player): void;
+  /** Forgets a unit that is gone. */
+  forget(unit: Unit): void;
+  depots(): Depot[];
+  depotAt(tile: Tile): Depot | null;
+  /** Whether `unit` may build a depot where it is: on land, and far enough from its player's cities and other depots. */
+  canBuildDepot(unit: Unit): boolean;
+  isEnemy(player: Player, other: Player): boolean;
+  private _blocked;
+  private _stepCost;
+}
+export default Supply;

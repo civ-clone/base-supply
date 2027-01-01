@@ -1,0 +1,285 @@
+import { Attack, Defence } from '@civ-clone/core-unit/Yields';
+import { BuildDepot, Depot } from '..';
+import setUp, { Foot, Settlers, automatic, reload } from './lib/setUp';
+import Game from '@civ-clone/core-game/Game';
+import Pillageable from '@civ-clone/base-unit-action-pillage/Rules/Pillageable';
+import PillageTarget from '@civ-clone/base-unit-action-pillage/Rules/PillageTarget';
+import Player from '@civ-clone/core-player/Player';
+import PlayerAction from '@civ-clone/core-player/PlayerAction';
+import Strength from '@civ-clone/core-unit/Rules/Strength';
+import TurnStart from '@civ-clone/core-player/Rules/TurnStart';
+import Unit from '@civ-clone/core-unit/Unit';
+import { expect } from 'chai';
+
+const startTurn = (game: Game, player: Player, times: number = 1): void => {
+    for (let turn = 0; turn < times; turn++) {
+      game.rules.process(TurnStart, player);
+    }
+  },
+  strengths = (game: Game, attacker: Unit, defender: Unit): number[] => {
+    const attack = new Attack(4),
+      defence = new Defence(2);
+
+    game.rules.process(Strength, attacker, defender, attack, defence);
+
+    return [attack.value(), defence.value()].map(
+      (value) => Math.round(value * 1000) / 1000
+    );
+  },
+  build = (unit: Unit): boolean => {
+    const [action] = unit.actions().filter((one) => one instanceof BuildDepot);
+
+    if (action === undefined) {
+      return false;
+    }
+
+    unit.action(action);
+
+    return true;
+  },
+  // Turns passing until the unit has done what it is at.
+  finish = (game: Game, unit: Unit): void => {
+    for (let turn = 0; turn < 5 && unit.busy(); turn++) {
+      game.turn.increment();
+
+      if (unit.busy()?.validate()) {
+        unit.busy()!.process();
+      }
+    }
+  };
+
+describe('supply', (): void => {
+  describe('how far it goes', (): void => {
+    it('should go as far as its range from each city, and not by water', async (): Promise<void> => {
+      const { supply, cao, city, at } = await setUp();
+
+      city(cao, 'Xuchang', 10, 4);
+
+      const reach = supply.reach(cao);
+
+      expect(reach.get(at(10, 4))).to.equal(5);
+      expect(reach.get(at(5, 4))).to.equal(0);
+      expect(reach.has(at(4, 4))).to.equal(false);
+      expect(reach.has(at(14, 4)), 'the sea').to.equal(false);
+    });
+
+    it('should go as a game says each tile costs', async (): Promise<void> => {
+      const { supply, cao, city, at } = await setUp({
+        stepCost: (tile) => (tile.y() === 4 ? 0.5 : 2),
+      });
+
+      city(cao, 'Xuchang', 1, 4);
+
+      const reach = supply.reach(cao);
+
+      expect(reach.has(at(11, 4)), 'along the road').to.equal(true);
+      expect(reach.has(at(12, 4))).to.equal(false);
+      expect(reach.has(at(1, 7)), 'off it').to.equal(false);
+    });
+
+    it('should go on from a depot only while that is in supply', async (): Promise<void> => {
+      const { supply, cao, yuan, city, depot, unit, at } = await setUp();
+
+      city(cao, 'Xuchang', 1, 4);
+      depot(cao, 5, 4);
+
+      expect(supply.reach(cao).get(at(10, 4))).to.equal(0);
+      expect(supply.reach(yuan).size, 'and for nobody else').to.equal(0);
+
+      // A line of his from top to bottom between the two.
+      for (let y = 0; y < 9; y++) {
+        unit(yuan, Foot, 3, y);
+      }
+
+      const cut = supply.reach(cao);
+
+      expect(cut.has(at(5, 4))).to.equal(false);
+      expect(cut.has(at(2, 4))).to.equal(true);
+    });
+
+    it('should go round an enemy, and take no notice of one that can’t fight or isn’t one', async (): Promise<void> => {
+      let peace = false;
+
+      const { supply, cao, yuan, city, unit, at } = await setUp({
+        isEnemy: () => !peace,
+      });
+
+      city(cao, 'Xuchang', 1, 4);
+      unit(yuan, Settlers, 2, 3);
+
+      const army = unit(yuan, Foot, 3, 4);
+
+      expect(supply.reach(cao).has(army.tile())).to.equal(false);
+      expect(supply.reach(cao).get(at(4, 4))).to.equal(2);
+      expect(supply.reach(cao).has(at(2, 3))).to.equal(true);
+      peace = true;
+      expect(supply.reach(cao).has(army.tile())).to.equal(true);
+    });
+
+    it('should come from those who share theirs', async (): Promise<void> => {
+      const { supply, cao, yuan, city, at } = await setUp({
+        isEnemy: () => false,
+        shares: () => true,
+      });
+
+      city(yuan, 'Ye', 1, 1);
+
+      expect(supply.reach(cao).has(at(1, 1))).to.equal(true);
+    });
+  });
+
+  describe('being cut off', (): void => {
+    it('should weaken an army more each turn, once it has eaten what it carries, to a point', async (): Promise<void> => {
+      const { game, supply, cao, yuan, city, unit, told } = await setUp(),
+        far = unit(cao, Foot, 12, 4),
+        enemy = unit(yuan, Foot, 13, 4);
+
+      city(cao, 'Xuchang', 1, 4);
+      startTurn(game, cao, 2);
+      expect(strengths(game, far, enemy)).to.deep.equal([4, 2]);
+      startTurn(game, cao);
+      expect(strengths(game, far, enemy)).to.deep.equal([3.6, 2]);
+      expect(strengths(game, enemy, far)).to.deep.equal([4, 1.8]);
+      startTurn(game, cao, 20);
+      expect(strengths(game, far, enemy)).to.deep.equal([2, 2]);
+
+      far.setTile(city(cao, 'Wan', 9, 4).tile());
+      startTurn(game, cao);
+      expect(supply.turnsShort(far)).to.equal(0);
+      expect(told.slice(-1)).to.deep.equal(['restored']);
+    });
+
+    it('should leave out those that don’t fight, and forget those that are gone', async (): Promise<void> => {
+      const { game, supply, cao, unit } = await setUp(),
+        people = unit(cao, Settlers, 12, 4),
+        army = unit(cao, Foot, 12, 5);
+
+      startTurn(game, cao);
+      expect(supply.turnsShort(people)).to.equal(0);
+      expect(supply.turnsShort(army)).to.equal(1);
+      army.destroy();
+      expect(supply.registry().entries()).to.deep.equal([]);
+    });
+  });
+
+  describe('depots', (): void => {
+    it('should be built by an army, apart from its cities and other depots', async (): Promise<void> => {
+      const { game, supply, cao, city, unit, depot } = await setUp(),
+        army = unit(cao, Foot, 5, 4);
+
+      city(cao, 'Xuchang', 1, 4);
+      expect(build(unit(cao, Foot, 3, 4)), 'beside a city').to.equal(false);
+      expect(build(unit(cao, Settlers, 5, 5)), 'by settlers').to.equal(false);
+      expect(build(army)).to.equal(true);
+      expect(supply.depotAt(army.tile())).to.equal(null);
+      finish(game, army);
+
+      expect(supply.depotAt(army.tile())!.player()).to.equal(cao);
+      expect(build(unit(cao, Foot, 7, 4)), 'beside a depot').to.equal(false);
+      depot(cao, 12, 1);
+    });
+
+    it('should be the enemy’s who comes to it, and can be burnt', async (): Promise<void> => {
+      const { game, supply, cao, yuan, unit, depot, told } = await setUp(),
+        wuchao = depot(yuan, 5, 4),
+        raider = unit(cao, Foot, 4, 4),
+        [move] = raider.actions(wuchao.tile());
+
+      raider.action(move);
+      expect(wuchao.player()).to.equal(cao);
+      expect(told).to.deep.equal(['depot-taken']);
+      expect(game.rules.process(Pillageable, wuchao)).to.deep.equal([true]);
+      expect(
+        game.rules.process(PillageTarget, raider, wuchao.tile(), [wuchao])
+      ).to.deep.equal([wuchao]);
+      expect(supply.depots()).to.have.length(1);
+    });
+
+    it('should go when a city is founded on it', async (): Promise<void> => {
+      const { supply, cao, city, depot } = await setUp();
+
+      depot(cao, 5, 4);
+      city(cao, 'Wan', 5, 4);
+      expect(supply.depots()).to.deep.equal([]);
+    });
+  });
+
+  describe('seeing to itself', (): void => {
+    const turnOf = (unit: Unit): PlayerAction =>
+      new PlayerAction(unit.player(), unit);
+
+    it('should only be for a player who leaves it to it, and units that need it', async (): Promise<void> => {
+      const { strategy, cao, unit } = await setUp(),
+        army = unit(cao, Foot, 5, 4);
+
+      expect(strategy.handles(turnOf(army))).to.equal(false);
+      automatic.add(cao.id());
+      expect(strategy.handles(turnOf(army))).to.equal(true);
+      expect(strategy.handles(turnOf(unit(cao, Settlers, 5, 4)))).to.equal(
+        false
+      );
+    });
+
+    it('should stop to build a depot near the end of its line, with an enemy about, and once', async (): Promise<void> => {
+      const { game, supply, strategy, cao, yuan, city, unit } = await setUp(),
+        army = unit(cao, Foot, 5, 4),
+        other = unit(cao, Foot, 5, 4);
+
+      automatic.add(cao.id());
+      city(cao, 'Xuchang', 1, 4);
+      expect(strategy.attempt(turnOf(army)), 'no enemy').to.equal(false);
+      city(yuan, 'Ye', 12, 4);
+      expect(strategy.attempt(turnOf(army))).to.equal(true);
+      expect(strategy.attempt(turnOf(other)), 'another').to.equal(false);
+      finish(game, army);
+      expect(supply.depots()).to.have.length(1);
+    });
+
+    it('should go back once what it carries is gone, unless there is a city to take', async (): Promise<void> => {
+      const { game, strategy, cao, yuan, city, unit, at } = await setUp(),
+        army = unit(cao, Foot, 9, 4);
+
+      automatic.add(cao.id());
+      city(cao, 'Xuchang', 1, 4);
+      startTurn(game, cao);
+      expect(strategy.attempt(turnOf(army)), 'not yet').to.equal(false);
+      startTurn(game, cao);
+      expect(strategy.attempt(turnOf(army))).to.equal(true);
+      expect(army.tile().x()).to.equal(8);
+
+      const bold = unit(cao, Foot, 12, 1);
+
+      city(yuan, 'Ye', 12, 3);
+      startTurn(game, cao, 2);
+      expect(strategy.attempt(turnOf(bold))).to.equal(false);
+      expect(bold.tile()).to.equal(at(12, 1));
+    });
+  });
+
+  it('should be saved with the game, part way through a depot and all', async (): Promise<void> => {
+    const { game, cao, yuan, unit, depot, city } = await setUp(),
+      builder = unit(cao, Foot, 5, 4);
+
+    city(cao, 'Xuchang', 1, 4);
+    depot(yuan, 9, 1);
+    unit(cao, Foot, 12, 4);
+    startTurn(game, cao, 4);
+    build(builder);
+
+    const loaded = reload(game),
+      [builder2, far2] = loaded.game.units.entries(),
+      [cao2, yuan2] = loaded.game.players.entries();
+
+    expect(loaded.supply.turnsShort(far2)).to.equal(4);
+    expect(loaded.supply.weakness(far2)).to.equal(0.2);
+    expect(loaded.supply.depots().map((one) => one.player())).to.deep.equal([
+      yuan2,
+    ]);
+    finish(loaded.game, builder2);
+
+    const built = loaded.supply.depotAt(builder2.tile());
+
+    expect(built).to.be.instanceOf(Depot);
+    expect(built!.player()).to.equal(cao2);
+  });
+});

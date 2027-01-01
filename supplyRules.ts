@@ -1,0 +1,163 @@
+import { Attack, Defence } from '@civ-clone/core-unit/Yields';
+import Action from '@civ-clone/core-unit/Rules/Action';
+import { BuildDepot } from './BuildDepot';
+import City from '@civ-clone/core-city/City';
+import Created from '@civ-clone/core-city/Rules/Created';
+import Criterion from '@civ-clone/core-rule/Criterion';
+import { Depot } from './Depot';
+import Effect from '@civ-clone/core-rule/Effect';
+import Game from '@civ-clone/core-game/Game';
+import High from '@civ-clone/core-rule/Priorities/High';
+import Low from '@civ-clone/core-rule/Priorities/Low';
+import Moved from '@civ-clone/core-unit/Rules/Moved';
+import MovementCost from '@civ-clone/core-unit/Rules/MovementCost';
+import PillageTarget from '@civ-clone/base-unit-action-pillage/Rules/PillageTarget';
+import Pillageable from '@civ-clone/base-unit-action-pillage/Rules/Pillageable';
+import Pillaged from '@civ-clone/core-tile-improvement/Rules/Pillaged';
+import Player from '@civ-clone/core-player/Player';
+import Rule from '@civ-clone/core-rule/Rule';
+import Strength from '@civ-clone/core-unit/Rules/Strength';
+import { Supply } from './supply';
+import Tile from '@civ-clone/core-world/Tile';
+import TileImprovement from '@civ-clone/core-tile-improvement/TileImprovement';
+import TurnStart from '@civ-clone/core-player/Rules/TurnStart';
+import Unit from '@civ-clone/core-unit/Unit';
+import UnitAction from '@civ-clone/core-unit/Action';
+import UnitDestroyed from '@civ-clone/core-unit/Rules/Destroyed';
+
+/** What being cut off is put down to in a unit's strength. */
+export const CUT_OFF = 'Cut off';
+
+/** The ids of the rules `supplyRules` makes. */
+export const supplyRuleIds = (id: string) => ({
+  build: `${id}:unit/action/build-depot`,
+  buildTurns: `${id}:unit/movement-cost/build-depot`,
+  city: `${id}:city/created/depot`,
+  forget: `${id}:unit/destroyed/supply`,
+  pillage: `${id}:tile-improvement/pillageable/depot`,
+  pillageFirst: `${id}:unit/pillage-target/depot`,
+  strength: `${id}:unit/strength/supply`,
+  taken: `${id}:unit/moved/take-depot`,
+  turn: `${id}:player/turn-start/supply`,
+});
+
+const isDepot = (improvement: TileImprovement): boolean =>
+  improvement instanceof Depot;
+
+/** The rules that count who is cut off and weaken them, and that let depots be built, taken and burnt. */
+export const supplyRules = (game: Game, supply: Supply, id: string): Rule[] => {
+  const ids = supplyRuleIds(id);
+
+  return [
+    new TurnStart(
+      ids.turn,
+      new Effect((player: Player): void => supply.count(player))
+    ),
+    new UnitDestroyed(
+      ids.forget,
+      new Effect((unit: Unit): void => supply.forget(unit))
+    ),
+    // After everything that makes a unit stronger, as a share of what that comes to.
+    new Strength(
+      ids.strength,
+      new Low(),
+      new Effect(
+        (
+          attacker: Unit,
+          defender: Unit,
+          attack: Attack,
+          defence: Defence
+        ): void => {
+          const attacking = supply.weakness(attacker),
+            defending = supply.weakness(defender);
+
+          if (attacking > 0) {
+            attack.subtract(attack.value() * attacking, CUT_OFF);
+          }
+
+          if (defending > 0) {
+            defence.subtract(defence.value() * defending, CUT_OFF);
+          }
+        }
+      )
+    ),
+    new Action(
+      ids.build,
+      new Criterion(
+        (unit: Unit, to: Tile, from: Tile = unit.tile()): boolean =>
+          to === from && from === unit.tile()
+      ),
+      new Criterion((unit: Unit): boolean => unit.moves().value() >= 0.1),
+      new Criterion((unit: Unit): boolean => supply.canBuildDepot(unit)),
+      new Effect(
+        (unit: Unit, to: Tile, from: Tile = unit.tile()): UnitAction =>
+          new BuildDepot(
+            from,
+            to,
+            unit,
+            game.rules,
+            game.turn,
+            game.pendingEffects
+          )
+      )
+    ),
+    new MovementCost(
+      ids.buildTurns,
+      new Criterion(
+        (unit: Unit, action: UnitAction): boolean =>
+          action instanceof BuildDepot
+      ),
+      new Effect((): number => supply.numbers.depotTurns)
+    ),
+    // An enemy army that comes to a depot eats from it.
+    new Moved(
+      ids.taken,
+      new Criterion((unit: Unit): boolean => {
+        const depot = unit.destroyed() ? null : supply.depotAt(unit.tile());
+
+        return (
+          depot !== null &&
+          unit.attack().value() > 0 &&
+          supply.isEnemy(depot.player(), unit.player())
+        );
+      }),
+      new Effect((unit: Unit): void => {
+        const depot = supply.depotAt(unit.tile())!,
+          from = depot.player();
+
+        depot.setPlayer(unit.player());
+        game.engine.emit('supply:depot-taken', depot, from);
+      })
+    ),
+    new Pillageable(
+      ids.pillage,
+      new Criterion(isDepot),
+      new Effect((): boolean => true)
+    ),
+    // Before the road it stands on.
+    new PillageTarget(
+      ids.pillageFirst,
+      new High(),
+      new Criterion(
+        (unit: Unit, tile: Tile, candidates: TileImprovement[]): boolean =>
+          candidates.some(isDepot)
+      ),
+      new Effect((unit: Unit, tile: Tile, candidates: TileImprovement[]) =>
+        candidates.find(isDepot)
+      )
+    ),
+    // A city feeds an army itself.
+    new Created(
+      ids.city,
+      new Effect((city: City): void => {
+        const depot = supply.depotAt(city.tile());
+
+        if (depot !== null) {
+          game.rules.process(Pillaged, city.tile(), depot);
+        }
+      })
+    ),
+  ];
+};
+
+export default supplyRules;
