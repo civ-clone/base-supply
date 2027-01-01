@@ -219,6 +219,7 @@ describe('supply', (): void => {
       city(cao, 'Xuchang', 1, 4);
       expect(build(unit(cao, Foot, 3, 4)), 'beside a city').to.equal(false);
       expect(build(unit(cao, Settlers, 5, 5)), 'by settlers').to.equal(false);
+      expect(build(unit(cao, Foot, 9, 4)), 'beyond supply').to.equal(false);
       expect(build(army)).to.equal(true);
       expect(supply.depotAt(army.tile())).to.equal(null);
       finish(game, army);
@@ -250,6 +251,8 @@ describe('supply', (): void => {
         beside = unit(cao, Foot, 6, 4),
         late = unit(cao, Foot, 11, 4);
 
+      city(cao, 'Xuchang', 1, 4);
+      city(cao, 'Xiapi', 16, 4);
       [...armies, beside, late].forEach((army) =>
         expect(build(army)).to.equal(true)
       );
