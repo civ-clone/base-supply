@@ -257,9 +257,15 @@ export class Supply {
     const from = depot.player();
 
     depot.setPlayer(unit.player());
+    // And everyone who may be fed through it.
+    new Set([
+      from,
+      unit.player(),
+      ...this._game.players
+        .entries()
+        .filter((player) => this._last.has(player)),
+    ]).forEach((player: Player): void => void this.look(player));
     this._game.engine.emit('supply:depot-taken', depot, from);
-    this.look(from);
-    this.look(unit.player());
 
     return true;
   }

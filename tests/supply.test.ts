@@ -229,6 +229,27 @@ describe('supply', (): void => {
       depot(cao, 12, 1);
     });
 
+    it('should be for where supply comes now, and not as the turn started', async (): Promise<void> => {
+      const { supply, cao, yuan, city, depot, unit } = await setUp(),
+        offered = (one: Unit): boolean =>
+          one.actions().some((action) => action instanceof BuildDepot);
+
+      city(cao, 'Xuchang', 1, 4);
+
+      const first = depot(cao, 5, 4),
+        army = unit(cao, Foot, 9, 4),
+        line = Array.from({ length: 9 }, (_, y) => unit(yuan, Foot, 3, y));
+
+      supply.count(cao);
+      expect(offered(army), 'cut off').to.equal(false);
+      line.forEach((one) => one.destroy());
+      expect(supply.reach(cao).has(army.tile()), 'reached').to.equal(true);
+      expect(offered(army), 'fought open').to.equal(true);
+      supply.count(cao);
+      first.setPlayer(yuan);
+      expect(offered(army), 'its depot lost').to.equal(false);
+    });
+
     it('should be the enemy’s who comes to it, and can be burnt', async (): Promise<void> => {
       const { game, supply, cao, yuan, unit, depot, told } = await setUp(),
         wuchao = depot(yuan, 5, 4),
