@@ -61,7 +61,7 @@ with `blockers`), it's too far (`far`), there's no way over land (`no-way`) or n
 could be done: the `nearest` tile supply comes to, and where a `depot` would reach it. It doesn't know what a person can
 see, so leave out any enemy they can't before telling them. `supply:changed` (the unit) says it may have a new answer, as an
 enemy's unit is gone, or a city or depot is new, gone or somebody else's. Nothing is said as units move, which they do all
-the time. Each `why` takes a few searches of the map, so ask for the units on show rather than for everyone's.
+the time, nor of a war, a peace or an alliance: call `changed()` as one is made. Each `why` takes a few searches of the map, so ask for the units on show rather than for everyone's.
 
 The
 engine emits `supply:reach` (the player, and the tiles whose reach has changed),

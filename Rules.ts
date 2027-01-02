@@ -1,4 +1,5 @@
 import Rule from '@civ-clone/core-rule/Rule';
+import type TileImprovement from '@civ-clone/core-tile-improvement/TileImprovement';
 import Unit from '@civ-clone/core-unit/Unit';
 
 /**
@@ -6,5 +7,8 @@ import Unit from '@civ-clone/core-unit/Unit';
  *  built one by then, or a city been founded. With no such rule it may.
  */
 export class MayBuildDepot extends Rule<[Unit], boolean> {}
+
+/** A depot is built and has its owner, which it hasn't yet as the `Built` rules run. */
+export class DepotBuilt extends Rule<[TileImprovement], void> {}
 
 export default MayBuildDepot;

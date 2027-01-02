@@ -150,6 +150,39 @@ describe('supply', (): void => {
       }
     });
 
+    it('should name one once that the line passes twice', async (): Promise<void> => {
+      // To the depot by 6,6, and back over it to go north from 5,5.
+      const open = '1,6 2,6 3,6 4,6 5,5 6,6 7,6 8,6 5,4 5,3 5,2 5,1'.split(' '),
+        { supply, cao, yuan, city, depot, unit } = await setUp({
+          numbers: { range: 7 },
+          stepCost: (tile) =>
+            open.includes(`${tile.x()},${tile.y()}`) ? 1 : null,
+        });
+
+      city(cao, 'Xuchang', 1, 6);
+      depot(cao, 8, 6);
+
+      const army = unit(cao, Foot, 5, 1);
+
+      expect(supply.why(army) === null).to.equal(true);
+      unit(yuan, Foot, 6, 6);
+      expect(supply.why(army)!.blockers.map(place)).to.deep.equal([[6, 6]]);
+    });
+
+    it('should be right as soon as a depot is told of', async (): Promise<void> => {
+      const { game, supply, cao, city, depot, unit } = await setUp(),
+        found: unknown[] = [];
+
+      city(cao, 'Xuchang', 1, 4);
+      unit(cao, Foot, 9, 4);
+      startTurn(game, cao);
+      game.engine.on('supply:changed', (unit: Unit) =>
+        found.push(supply.why(unit)?.reason ?? 'fed')
+      );
+      depot(cao, 6, 4);
+      expect(found).to.deep.equal(['fed']);
+    });
+
     it('should name a depot that would bring supply to another cut off', async (): Promise<void> => {
       const { supply, cao, city, depot, unit } = await setUp();
 

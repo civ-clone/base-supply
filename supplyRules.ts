@@ -1,7 +1,6 @@
 import { Attack, Defence } from '@civ-clone/core-unit/Yields';
 import Action from '@civ-clone/core-unit/Rules/Action';
 import { BuildDepot } from './BuildDepot';
-import Built from '@civ-clone/core-tile-improvement/Rules/Built';
 import Captured from '@civ-clone/core-city/Rules/Captured';
 import City from '@civ-clone/core-city/City';
 import Created from '@civ-clone/core-city/Rules/Created';
@@ -13,7 +12,7 @@ import Effect from '@civ-clone/core-rule/Effect';
 import Game from '@civ-clone/core-game/Game';
 import High from '@civ-clone/core-rule/Priorities/High';
 import Low from '@civ-clone/core-rule/Priorities/Low';
-import MayBuildDepot from './Rules';
+import { DepotBuilt, MayBuildDepot } from './Rules';
 import Moved from '@civ-clone/core-unit/Rules/Moved';
 import MovementCost from '@civ-clone/core-unit/Rules/MovementCost';
 import PillageTarget from '@civ-clone/base-unit-action-pillage/Rules/PillageTarget';
@@ -41,7 +40,7 @@ export const supplyRuleIds = (id: string) => ({
   captured: `${id}:city/captured/supply`,
   city: `${id}:city/created/depot`,
   defeated: `${id}:player/defeated/depots`,
-  depotBuilt: `${id}:tile-improvement/built/supply`,
+  depotBuilt: `${id}:depot/built/supply`,
   depotGone: `${id}:tile-improvement/pillaged/supply`,
   destroyed: `${id}:city/destroyed/supply`,
   forget: `${id}:unit/destroyed/supply`,
@@ -172,12 +171,7 @@ export const supplyRules = (game: Game, supply: Supply, id: string): Rule[] => {
       new Transferred(ids.transferred, new Low(), new Effect(changed)),
       new Destroyed(ids.destroyed, new Low(), new Effect(changed)),
       new Created(ids.founded, new Low(), new Effect(changed)),
-      new Built(
-        ids.depotBuilt,
-        new Low(),
-        new Criterion((tile: Tile, depot: TileImprovement) => isDepot(depot)),
-        new Effect(changed)
-      ),
+      new DepotBuilt(ids.depotBuilt, new Low(), new Effect(changed)),
       new Pillaged(
         ids.depotGone,
         new Low(),

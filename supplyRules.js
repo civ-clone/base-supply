@@ -3,7 +3,6 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.supplyRules = exports.supplyRuleIds = exports.CUT_OFF = void 0;
 const Action_1 = require("@civ-clone/core-unit/Rules/Action");
 const BuildDepot_1 = require("./BuildDepot");
-const Built_1 = require("@civ-clone/core-tile-improvement/Rules/Built");
 const Captured_1 = require("@civ-clone/core-city/Rules/Captured");
 const Created_1 = require("@civ-clone/core-city/Rules/Created");
 const Criterion_1 = require("@civ-clone/core-rule/Criterion");
@@ -32,7 +31,7 @@ const supplyRuleIds = (id) => ({
     captured: `${id}:city/captured/supply`,
     city: `${id}:city/created/depot`,
     defeated: `${id}:player/defeated/depots`,
-    depotBuilt: `${id}:tile-improvement/built/supply`,
+    depotBuilt: `${id}:depot/built/supply`,
     depotGone: `${id}:tile-improvement/pillaged/supply`,
     destroyed: `${id}:city/destroyed/supply`,
     forget: `${id}:unit/destroyed/supply`,
@@ -65,7 +64,7 @@ const supplyRules = (game, supply, id) => {
                 defence.subtract(defence.value() * defending, exports.CUT_OFF);
             }
         })),
-        new Action_1.default(ids.build, new Criterion_1.default((unit, to, from = unit.tile()) => to === from && from === unit.tile()), new Criterion_1.default((unit) => unit.moves().value() >= 0.1), new Criterion_1.default((unit) => game.rules.process(Rules_1.default, unit).every((may) => may)), 
+        new Action_1.default(ids.build, new Criterion_1.default((unit, to, from = unit.tile()) => to === from && from === unit.tile()), new Criterion_1.default((unit) => unit.moves().value() >= 0.1), new Criterion_1.default((unit) => game.rules.process(Rules_1.MayBuildDepot, unit).every((may) => may)), 
         // One that no supply comes to would feed nobody. Asked last, and afresh, as the line may have been cut or fought
         //  open since the turn started. It isn't asked of one under way, which the enemy may cut off.
         new Criterion_1.default((unit) => supply.reach(unit.player()).has(unit.tile())), new Effect_1.default((unit, to, from = unit.tile()) => new BuildDepot_1.BuildDepot(from, to, unit, game.rules, game.turn, game.pendingEffects))),
@@ -73,7 +72,7 @@ const supplyRules = (game, supply, id) => {
         // An enemy army that comes to a depot eats from it. After whatever else a move does, and asked only then: a move
         //  on to it in peacetime is what makes an enemy of them.
         new Moved_1.default(ids.taken, new Low_1.default(), new Criterion_1.default((unit) => !unit.destroyed()), new Effect_1.default((unit) => void supply.take(unit))),
-        new Rules_1.default(ids.mayBuild, new Effect_1.default((unit) => supply.canBuildDepot(unit))),
+        new Rules_1.MayBuildDepot(ids.mayBuild, new Effect_1.default((unit) => supply.canBuildDepot(unit))),
         new Defeated_1.default(ids.defeated, new Effect_1.default((player) => supply.abandon(player))),
         new Pillageable_1.default(ids.pillage, new Criterion_1.default(isDepot), new Effect_1.default(() => true)),
         // Before the road it stands on.
@@ -84,7 +83,7 @@ const supplyRules = (game, supply, id) => {
             new Transferred_1.default(ids.transferred, new Low_1.default(), new Effect_1.default(changed)),
             new Destroyed_1.default(ids.destroyed, new Low_1.default(), new Effect_1.default(changed)),
             new Created_1.default(ids.founded, new Low_1.default(), new Effect_1.default(changed)),
-            new Built_1.default(ids.depotBuilt, new Low_1.default(), new Criterion_1.default((tile, depot) => isDepot(depot)), new Effect_1.default(changed)),
+            new Rules_1.DepotBuilt(ids.depotBuilt, new Low_1.default(), new Effect_1.default(changed)),
             new Pillaged_1.default(ids.depotGone, new Low_1.default(), new Criterion_1.default((tile, depot) => isDepot(depot)), new Effect_1.default(changed)),
         ],
         // A city feeds an army itself.

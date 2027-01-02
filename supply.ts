@@ -237,7 +237,8 @@ export class Supply {
       depot = this.depotFor(unit, reach, blocked);
 
     if (unblocked.has(tile)) {
-      const blockers: Tile[] = [];
+      // A line may pass a tile on the way to a depot and come back over it.
+      const blockers = new Set<Tile>();
 
       for (
         let way: Way | null = ways.get(tile)!;
@@ -245,11 +246,11 @@ export class Supply {
         way = way.before
       ) {
         if (blocked.has(way.tile)) {
-          blockers.push(way.tile);
+          blockers.add(way.tile);
         }
       }
 
-      return { reason: 'blocked', blockers, nearest, depot };
+      return { reason: 'blocked', blockers: [...blockers], nearest, depot };
     }
 
     return {
@@ -455,7 +456,9 @@ export class Supply {
     this.registry()
       .entries()
       .map((shortage: Shortage): Unit => shortage.unit())
-      .filter((unit: Unit): boolean => whose(unit.player()))
+      .filter(
+        (unit: Unit): boolean => !unit.destroyed() && whose(unit.player())
+      )
       .forEach(
         (unit: Unit): void =>
           void this._game.engine.emit('supply:changed', unit)

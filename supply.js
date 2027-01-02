@@ -126,13 +126,14 @@ class Supply {
         }
         const ways = new Map(), unblocked = this.search(player, new Set(), ways), nearest = this.nearestOnFoot(tile, player, blocked, (other) => reach.has(other)), depot = this.depotFor(unit, reach, blocked);
         if (unblocked.has(tile)) {
-            const blockers = [];
+            // A line may pass a tile on the way to a depot and come back over it.
+            const blockers = new Set();
             for (let way = ways.get(tile); way !== null; way = way.before) {
                 if (blocked.has(way.tile)) {
-                    blockers.push(way.tile);
+                    blockers.add(way.tile);
                 }
             }
-            return { reason: 'blocked', blockers, nearest, depot };
+            return { reason: 'blocked', blockers: [...blockers], nearest, depot };
         }
         return {
             reason: unblocked.size === 0
@@ -277,7 +278,7 @@ class Supply {
         this.registry()
             .entries()
             .map((shortage) => shortage.unit())
-            .filter((unit) => whose(unit.player()))
+            .filter((unit) => !unit.destroyed() && whose(unit.player()))
             .forEach((unit) => void this._game.engine.emit('supply:changed', unit));
     }
     /** `unit` takes the depot it has come to, if it is an enemy's. Whether it did. */
