@@ -72,6 +72,8 @@ export declare class Supply {
    */
   reach(player: Player): Map<Tile, number>;
   private search;
+  private supplies;
+  private depotsFor;
   /**
    * `player`'s reach as it was when their units were last counted, which is as their turn started, or when a depot last
    *  changed hands: what their armies have been fed by. Cheap to ask, for a map to show. Read it, and don't change it.

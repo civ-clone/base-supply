@@ -39,21 +39,23 @@ class Supply {
     reach(player) {
         return this.search(player, this.blocked(player));
     }
-    // `reach`, past all but what's `blocked`, noting in `from` how each tile is come to.
-    search(player, blocked, from) {
-        const left = new Map(), { range } = this.numbers, supplies = (other) => { var _a, _b; return other === player || ((_b = (_a = this.options).shares) === null || _b === void 0 ? void 0 : _b.call(_a, player, other)) === true; }, depots = new Set(this.depots()
-            .filter((depot) => supplies(depot.player()))
-            .map((depot) => depot.tile()));
+    // `reach`, past all but what's `blocked`, noting in `ways` how supply comes to each tile.
+    search(player, blocked, ways) {
+        const left = new Map(), { range } = this.numbers, depots = this.depotsFor(player);
         // Each tile whose reach has grown, to go on from: a tile may be come to again, by a better way.
         let edge = this._game.cities
             .entries()
-            .filter((city) => !city.destroyed() && supplies(city.player()))
+            .filter((city) => !city.destroyed() && this.supplies(city.player(), player))
             .map((city) => city.tile());
-        edge.forEach((tile) => void left.set(tile, range));
+        edge.forEach((tile) => {
+            left.set(tile, range);
+            ways === null || ways === void 0 ? void 0 : ways.set(tile, { tile, before: null });
+        });
         while (edge.length > 0) {
             const next = new Set();
             edge.forEach((tile) => {
-                const here = left.get(tile);
+                var _a;
+                const here = left.get(tile), before = (_a = ways === null || ways === void 0 ? void 0 : ways.get(tile)) !== null && _a !== void 0 ? _a : null;
                 tile.getNeighbours().forEach((neighbour) => {
                     var _a;
                     if (blocked.has(neighbour)) {
@@ -66,7 +68,7 @@ class Supply {
                     const there = depots.has(neighbour) ? range : here - cost;
                     if (there > ((_a = left.get(neighbour)) !== null && _a !== void 0 ? _a : -1)) {
                         left.set(neighbour, there);
-                        from === null || from === void 0 ? void 0 : from.set(neighbour, tile);
+                        ways === null || ways === void 0 ? void 0 : ways.set(neighbour, { tile: neighbour, before });
                         next.add(neighbour);
                     }
                 });
@@ -74,6 +76,17 @@ class Supply {
             edge = [...next];
         }
         return left;
+    }
+    // Whether what is `owner`'s feeds `player`.
+    supplies(owner, player) {
+        var _a, _b;
+        return owner === player || ((_b = (_a = this.options).shares) === null || _b === void 0 ? void 0 : _b.call(_a, player, owner)) === true;
+    }
+    // Where the depots are that feed `player` once supply comes to them.
+    depotsFor(player) {
+        return new Set(this.depots()
+            .filter((depot) => this.supplies(depot.player(), player))
+            .map((depot) => depot.tile()));
     }
     /**
      * `player`'s reach as it was when their units were last counted, which is as their turn started, or when a depot last
@@ -111,12 +124,12 @@ class Supply {
         if (reach.has(tile)) {
             return null;
         }
-        const from = new Map(), unblocked = this.search(player, new Set(), from), nearest = this.nearestOnFoot(tile, player, blocked, (other) => reach.has(other)), depot = this.depotFor(unit, reach, blocked);
+        const ways = new Map(), unblocked = this.search(player, new Set(), ways), nearest = this.nearestOnFoot(tile, player, blocked, (other) => reach.has(other)), depot = this.depotFor(unit, reach, blocked);
         if (unblocked.has(tile)) {
             const blockers = [];
-            for (let step = tile; step !== undefined; step = from.get(step)) {
-                if (blocked.has(step)) {
-                    blockers.push(step);
+            for (let way = ways.get(tile); way !== null; way = way.before) {
+                if (blocked.has(way.tile)) {
+                    blockers.push(way.tile);
                 }
             }
             return { reason: 'blocked', blockers, nearest, depot };
@@ -124,7 +137,8 @@ class Supply {
         return {
             reason: unblocked.size === 0
                 ? 'no-city'
-                : this.nearestOnFoot(tile, player, new Set(), (other) => unblocked.has(other)) === null
+                : this.stepCost(tile, player) === null ||
+                    this.nearestOnFoot(tile, player, new Set(), (other) => unblocked.has(other)) === null
                     ? 'no-way'
                     : 'far',
             blockers: [],
@@ -151,8 +165,9 @@ class Supply {
     }
     // Where a depot could be built in `reach` that would supply `unit`, the fewest tiles from it.
     depotFor(unit, reach, blocked) {
-        const player = unit.player(), here = unit.tile(), 
-        // What it would cost to carry supply from each tile to the unit's, worked out from the unit outwards.
+        const player = unit.player(), here = unit.tile(), depots = this.depotsFor(player), 
+        // How far supply would have to go on from each tile to come to the unit's, worked out from the unit outwards. From
+        //  a depot that is itself cut off it goes its whole range again, so it has only to come to one.
         costs = new Map([[here, 0]]);
         let edge = [here], best = null;
         // Nothing comes past an enemy on the unit's own tile.
@@ -172,10 +187,11 @@ class Supply {
                 }
                 tile.getNeighbours().forEach((neighbour) => {
                     var _a;
+                    const there = depots.has(neighbour) ? 0 : cost;
                     if (!blocked.has(neighbour) &&
                         this.stepCost(neighbour, player) !== null &&
-                        cost < ((_a = costs.get(neighbour)) !== null && _a !== void 0 ? _a : Infinity)) {
-                        costs.set(neighbour, cost);
+                        there < ((_a = costs.get(neighbour)) !== null && _a !== void 0 ? _a : Infinity)) {
+                        costs.set(neighbour, there);
                         next.add(neighbour);
                     }
                 });

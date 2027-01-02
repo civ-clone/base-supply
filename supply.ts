@@ -49,6 +49,10 @@ export type SupplyOptions = {
   automatic?: (player: Player) => boolean;
 };
 
+// A way supply comes, from its far end back to the city. Never changed once made, as a depot can better the way to tiles
+//  that the way to it goes by.
+type Way = { tile: Tile; before: Way | null };
+
 /** Why a unit is out of supply as things are now, and what could be done about it (`Supply.why`). */
 export type WhyCutOff = {
   /**
@@ -99,37 +103,36 @@ export class Supply {
     return this.search(player, this.blocked(player));
   }
 
-  // `reach`, past all but what's `blocked`, noting in `from` how each tile is come to.
+  // `reach`, past all but what's `blocked`, noting in `ways` how supply comes to each tile.
   private search(
     player: Player,
     blocked: ReadonlySet<Tile>,
-    from?: Map<Tile, Tile>
+    ways?: Map<Tile, Way>
   ): Map<Tile, number> {
     const left = new Map<Tile, number>(),
       { range } = this.numbers,
-      supplies = (other: Player): boolean =>
-        other === player || this.options.shares?.(player, other) === true,
-      depots = new Set<Tile>(
-        this.depots()
-          .filter((depot: Depot): boolean => supplies(depot.player()))
-          .map((depot: Depot): Tile => depot.tile())
-      );
+      depots = this.depotsFor(player);
 
     // Each tile whose reach has grown, to go on from: a tile may be come to again, by a better way.
     let edge: Tile[] = this._game.cities
       .entries()
       .filter(
-        (city: City): boolean => !city.destroyed() && supplies(city.player())
+        (city: City): boolean =>
+          !city.destroyed() && this.supplies(city.player(), player)
       )
       .map((city: City): Tile => city.tile());
 
-    edge.forEach((tile: Tile): void => void left.set(tile, range));
+    edge.forEach((tile: Tile): void => {
+      left.set(tile, range);
+      ways?.set(tile, { tile, before: null });
+    });
 
     while (edge.length > 0) {
       const next = new Set<Tile>();
 
       edge.forEach((tile: Tile): void => {
-        const here = left.get(tile)!;
+        const here = left.get(tile)!,
+          before = ways?.get(tile) ?? null;
 
         tile.getNeighbours().forEach((neighbour: Tile): void => {
           if (blocked.has(neighbour)) {
@@ -146,7 +149,7 @@ export class Supply {
 
           if (there > (left.get(neighbour) ?? -1)) {
             left.set(neighbour, there);
-            from?.set(neighbour, tile);
+            ways?.set(neighbour, { tile: neighbour, before });
             next.add(neighbour);
           }
         });
@@ -156,6 +159,22 @@ export class Supply {
     }
 
     return left;
+  }
+
+  // Whether what is `owner`'s feeds `player`.
+  private supplies(owner: Player, player: Player): boolean {
+    return owner === player || this.options.shares?.(player, owner) === true;
+  }
+
+  // Where the depots are that feed `player` once supply comes to them.
+  private depotsFor(player: Player): Set<Tile> {
+    return new Set<Tile>(
+      this.depots()
+        .filter((depot: Depot): boolean =>
+          this.supplies(depot.player(), player)
+        )
+        .map((depot: Depot): Tile => depot.tile())
+    );
   }
 
   /**
@@ -210,8 +229,8 @@ export class Supply {
       return null;
     }
 
-    const from = new Map<Tile, Tile>(),
-      unblocked = this.search(player, new Set(), from),
+    const ways = new Map<Tile, Way>(),
+      unblocked = this.search(player, new Set(), ways),
       nearest = this.nearestOnFoot(tile, player, blocked, (other) =>
         reach.has(other)
       ),
@@ -221,12 +240,12 @@ export class Supply {
       const blockers: Tile[] = [];
 
       for (
-        let step: Tile | undefined = tile;
-        step !== undefined;
-        step = from.get(step)
+        let way: Way | null = ways.get(tile)!;
+        way !== null;
+        way = way.before
       ) {
-        if (blocked.has(step)) {
-          blockers.push(step);
+        if (blocked.has(way.tile)) {
+          blockers.push(way.tile);
         }
       }
 
@@ -237,7 +256,8 @@ export class Supply {
       reason:
         unblocked.size === 0
           ? 'no-city'
-          : this.nearestOnFoot(tile, player, new Set(), (other) =>
+          : this.stepCost(tile, player) === null ||
+            this.nearestOnFoot(tile, player, new Set(), (other) =>
               unblocked.has(other)
             ) === null
           ? 'no-way'
@@ -284,7 +304,9 @@ export class Supply {
   ): Tile | null {
     const player = unit.player(),
       here = unit.tile(),
-      // What it would cost to carry supply from each tile to the unit's, worked out from the unit outwards.
+      depots = this.depotsFor(player),
+      // How far supply would have to go on from each tile to come to the unit's, worked out from the unit outwards. From
+      //  a depot that is itself cut off it goes its whole range again, so it has only to come to one.
       costs = new Map<Tile, number>([[here, 0]]);
     let edge: Tile[] = [here],
       best: Tile | null = null;
@@ -311,12 +333,14 @@ export class Supply {
         }
 
         tile.getNeighbours().forEach((neighbour: Tile): void => {
+          const there = depots.has(neighbour) ? 0 : cost;
+
           if (
             !blocked.has(neighbour) &&
             this.stepCost(neighbour, player) !== null &&
-            cost < (costs.get(neighbour) ?? Infinity)
+            there < (costs.get(neighbour) ?? Infinity)
           ) {
-            costs.set(neighbour, cost);
+            costs.set(neighbour, there);
             next.add(neighbour);
           }
         });

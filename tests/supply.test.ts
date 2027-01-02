@@ -1,6 +1,8 @@
 import { Attack, Defence } from '@civ-clone/core-unit/Yields';
 import { BuildDepot, Depot } from '..';
 import Captured from '@civ-clone/core-city/Rules/Captured';
+import CityDestroyed from '@civ-clone/core-city/Rules/Destroyed';
+import Transferred from '@civ-clone/core-city/Rules/Transferred';
 import setUp, { Foot, Settlers, automatic, reload } from './lib/setUp';
 import Game from '@civ-clone/core-game/Game';
 import Pillageable from '@civ-clone/base-unit-action-pillage/Rules/Pillageable';
@@ -125,6 +127,43 @@ describe('supply', (): void => {
       expect(supply.why(army)).to.equal(null);
     });
 
+    it('should find them whichever side of a depot they are', async (): Promise<void> => {
+      for (const [x, armyAt] of [
+        [8, 10],
+        [3, 10],
+      ]) {
+        const { supply, cao, yuan, city, depot, unit } = await setUp();
+
+        city(cao, 'Xuchang', 1, 4);
+        depot(cao, 6, 4);
+
+        const army = unit(cao, Foot, armyAt, 4),
+          line = Array.from({ length: 9 }, (_, y) => unit(yuan, Foot, x, y)),
+          why = supply.why(army)!;
+
+        expect(why.reason).to.equal('blocked');
+        expect(why.blockers.map((tile) => tile.x())).to.deep.equal([x]);
+        line
+          .filter((enemy) => why.blockers.includes(enemy.tile()))
+          .forEach((enemy) => enemy.destroy());
+        expect(supply.why(army)).to.equal(null);
+      }
+    });
+
+    it('should name a depot that would bring supply to another cut off', async (): Promise<void> => {
+      const { supply, cao, city, depot, unit } = await setUp();
+
+      city(cao, 'Xuchang', 1, 4);
+      depot(cao, 10, 4);
+
+      const army = unit(cao, Foot, 13, 4),
+        why = supply.why(army)!;
+
+      expect(why.reason).to.equal('far');
+      depot(cao, ...(place(why.depot) as [number, number]));
+      expect(supply.why(army)).to.equal(null);
+    });
+
     it('should be that there is no way, or no city', async (): Promise<void> => {
       const { supply, cao, city, unit } = await setUp({
           stepCost: (tile) => (tile.x() === 7 ? null : 1),
@@ -142,11 +181,12 @@ describe('supply', (): void => {
         supply.why(army)!.reason,
         supply.why(army)!.nearest,
       ]).to.deep.equal(['no-way', null]);
+      expect(supply.why(unit(cao, Foot, 7, 4))!.reason).to.equal('no-way');
     });
   });
 
   it('should tell of who is cut off when an enemy of theirs is gone, or a city changes hands', async (): Promise<void> => {
-    const { game, cao, yuan, city, unit } = await setUp(),
+    const { game, supply, cao, yuan, city, depot, unit } = await setUp(),
       told: Unit[] = [];
 
     game.engine.on('supply:changed', (unit: Unit) => told.push(unit));
@@ -167,10 +207,42 @@ describe('supply', (): void => {
     unit(yuan, Foot, 9, 4).destroy();
     expect(told).to.deep.equal([army]);
 
+    // It was all that was in the way, and isn't by the time anyone's told.
+    const last = Array.from({ length: 9 }, (_, y) => unit(yuan, Foot, 3, y)),
+      near = unit(cao, Foot, 5, 4);
+
+    startTurn(game, cao);
+
+    const found: (string | undefined)[] = [];
+
+    game.engine.on(
+      'supply:changed',
+      (unit: Unit) => unit === near && found.push(supply.why(unit)?.reason)
+    );
+    last.forEach((enemy) => enemy.destroy());
+    expect(found[found.length - 1]).to.equal(undefined);
+    expect(found[0]).to.equal('blocked');
+    near.destroy();
+    told.splice(0, told.length, army);
+
     const ye = city(yuan, 'Ye', 12, 2);
 
-    game.rules.process(Captured, ye, cao, yuan, null);
-    expect(told).to.deep.equal([army, army]);
+    expect(told, 'a city is founded').to.deep.equal([army, army]);
+    told.pop();
+
+    (
+      [
+        () => game.rules.process(Captured, ye, cao, yuan, null),
+        () => game.rules.process(Transferred, ye, cao, yuan),
+        () => game.rules.process(CityDestroyed, ye, null),
+        () => depot(yuan, 9, 7),
+        () => supply.abandon(yuan),
+      ] as (() => unknown)[]
+    ).forEach((happens, index) => {
+      told.length = 0;
+      happens();
+      expect(told, String(index)).to.deep.equal([army]);
+    });
   });
 
   describe('how far it goes', (): void => {
