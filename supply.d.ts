@@ -35,6 +35,22 @@ export type SupplyOptions = {
   /** Whose armies see to their own supply (`SupplyStrategy`): computer players'. Nobody's, if not given. */
   automatic?: (player: Player) => boolean;
 };
+/** Why a unit is out of supply as things are now, and what could be done about it (`Supply.why`). */
+export type WhyCutOff = {
+  /**
+   * `blocked`: supply would come, but for an enemy on the way.
+   * `far`: there is a way over land, but it's longer than supply goes.
+   * `no-way`: there is none over land from any city.
+   * `no-city`: there is no city to supply it.
+   */
+  reason: 'blocked' | 'far' | 'no-way' | 'no-city';
+  /** Where the enemies in the way are, along the best way there is, the nearest to the unit first. All of them are. */
+  blockers: Tile[];
+  /** Where supply comes that the unit could go to in the fewest steps, past no enemy, or null where there's nowhere. */
+  nearest: Tile | null;
+  /** Where a depot would bring it into supply, the nearest such tile to it, or null where none would. */
+  depot: Tile | null;
+};
 /**
  * A game's supply lines: how far they reach, who is beyond them, and what that does. Made once for a game, and given to
  *  `supplyRules`. What there is to save is in the game's `ShortageRegistry`, and the depots on its map.
@@ -55,6 +71,7 @@ export declare class Supply {
    *  one search of the map from all their cities: ask once and keep the answer while nothing moves.
    */
   reach(player: Player): Map<Tile, number>;
+  private search;
   /**
    * `player`'s reach as it was when their units were last counted, which is as their turn started, or when a depot last
    *  changed hands: what their armies have been fed by. Cheap to ask, for a map to show. Read it, and don't change it.
@@ -62,6 +79,14 @@ export declare class Supply {
   lastReach(player: Player): ReadonlyMap<Tile, number>;
   /** Works out `player`'s reach again, and tells the engine which tiles have changed (`supply:reach`), if any have. */
   look(player: Player): ReadonlyMap<Tile, number>;
+  /**
+   * Why `unit` is out of supply, as things are now rather than as its player's turn started, or null where it isn't.
+   *  It says where enemies are whether its player can see them or not: whoever tells a person must leave those out.
+   *  Worked out afresh, in a few searches of the map.
+   */
+  why(unit: Unit): WhyCutOff | null;
+  private nearestOnFoot;
+  private depotFor;
   /** For how many turns `unit` has been cut off: 0 in supply. */
   turnsShort(unit: Unit): number;
   /** How much weaker `unit` is for being cut off, as a share of its strength. */
@@ -74,8 +99,13 @@ export declare class Supply {
    *  the units.
    */
   count(player: Player): void;
-  /** Forgets a unit that is gone. */
+  /** Forgets a unit that is gone, which may have been what was in somebody's way. */
   forget(unit: Unit): void;
+  /**
+   * Tells the engine (`supply:changed`, with the unit) of each unit cut off whose player is one of `whose`: why it is
+   *  (`why`) may not be as it was, though it's counted out of supply until its player's next turn.
+   */
+  changed(whose?: (player: Player) => boolean): void;
   /** `unit` takes the depot it has come to, if it is an enemy's. Whether it did. */
   take(unit: Unit): boolean;
   /** `player` is out of the game: nobody keeps their depots, which are burnt. */
@@ -84,6 +114,8 @@ export declare class Supply {
   depotAt(tile: Tile): Depot | null;
   /** Whether `unit` may build a depot where it is: on land, and far enough from its player's cities and other depots. */
   canBuildDepot(unit: Unit): boolean;
+  /** Whether there is room on `tile` for a depot of `player`'s, whoever would build it. */
+  canHoldDepot(tile: Tile, player: Player): boolean;
   isEnemy(player: Player, other: Player): boolean;
   /** Where supply can't pass: an enemy of `player`'s has a city, a depot, or a unit that can hold the road. */
   blocked(player: Player): Set<Tile>;

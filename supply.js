@@ -37,9 +37,13 @@ class Supply {
      *  one search of the map from all their cities: ask once and keep the answer while nothing moves.
      */
     reach(player) {
+        return this.search(player, this.blocked(player));
+    }
+    // `reach`, past all but what's `blocked`, noting in `from` how each tile is come to.
+    search(player, blocked, from) {
         const left = new Map(), { range } = this.numbers, supplies = (other) => { var _a, _b; return other === player || ((_b = (_a = this.options).shares) === null || _b === void 0 ? void 0 : _b.call(_a, player, other)) === true; }, depots = new Set(this.depots()
             .filter((depot) => supplies(depot.player()))
-            .map((depot) => depot.tile())), blocked = this.blocked(player);
+            .map((depot) => depot.tile()));
         // Each tile whose reach has grown, to go on from: a tile may be come to again, by a better way.
         let edge = this._game.cities
             .entries()
@@ -62,6 +66,7 @@ class Supply {
                     const there = depots.has(neighbour) ? range : here - cost;
                     if (there > ((_a = left.get(neighbour)) !== null && _a !== void 0 ? _a : -1)) {
                         left.set(neighbour, there);
+                        from === null || from === void 0 ? void 0 : from.set(neighbour, tile);
                         next.add(neighbour);
                     }
                 });
@@ -91,6 +96,100 @@ class Supply {
             this._game.engine.emit('supply:reach', player, changed);
         }
         return now;
+    }
+    /**
+     * Why `unit` is out of supply, as things are now rather than as its player's turn started, or null where it isn't.
+     *  It says where enemies are whether its player can see them or not: whoever tells a person must leave those out.
+     *  Worked out afresh, in a few searches of the map.
+     */
+    why(unit) {
+        const player = unit.player(), tile = unit.tile();
+        if (!this.needsSupply(unit)) {
+            return null;
+        }
+        const blocked = this.blocked(player), reach = this.search(player, blocked);
+        if (reach.has(tile)) {
+            return null;
+        }
+        const from = new Map(), unblocked = this.search(player, new Set(), from), nearest = this.nearestOnFoot(tile, player, blocked, (other) => reach.has(other)), depot = this.depotFor(unit, reach, blocked);
+        if (unblocked.has(tile)) {
+            const blockers = [];
+            for (let step = tile; step !== undefined; step = from.get(step)) {
+                if (blocked.has(step)) {
+                    blockers.push(step);
+                }
+            }
+            return { reason: 'blocked', blockers, nearest, depot };
+        }
+        return {
+            reason: unblocked.size === 0
+                ? 'no-city'
+                : this.nearestOnFoot(tile, player, new Set(), (other) => unblocked.has(other)) === null
+                    ? 'no-way'
+                    : 'far',
+            blockers: [],
+            nearest,
+            depot,
+        };
+    }
+    // The tile fewest steps from `start` that is `wanted`, by tiles supply could be carried over that aren't `blocked`.
+    nearestOnFoot(start, player, blocked, wanted) {
+        const seen = new Set([start]);
+        // Added to as it's gone through, so the nearest come first.
+        for (const tile of seen) {
+            if (wanted(tile)) {
+                return tile;
+            }
+            tile.getNeighbours().forEach((neighbour) => {
+                if (!blocked.has(neighbour) &&
+                    this.stepCost(neighbour, player) !== null) {
+                    seen.add(neighbour);
+                }
+            });
+        }
+        return null;
+    }
+    // Where a depot could be built in `reach` that would supply `unit`, the fewest tiles from it.
+    depotFor(unit, reach, blocked) {
+        const player = unit.player(), here = unit.tile(), 
+        // What it would cost to carry supply from each tile to the unit's, worked out from the unit outwards.
+        costs = new Map([[here, 0]]);
+        let edge = [here], best = null;
+        // Nothing comes past an enemy on the unit's own tile.
+        if (blocked.has(here)) {
+            return null;
+        }
+        while (edge.length > 0) {
+            const next = new Set();
+            edge.forEach((tile) => {
+                const step = this.stepCost(tile, player);
+                if (step === null) {
+                    return;
+                }
+                const cost = costs.get(tile) + step;
+                if (cost > this.numbers.range) {
+                    return;
+                }
+                tile.getNeighbours().forEach((neighbour) => {
+                    var _a;
+                    if (!blocked.has(neighbour) &&
+                        this.stepCost(neighbour, player) !== null &&
+                        cost < ((_a = costs.get(neighbour)) !== null && _a !== void 0 ? _a : Infinity)) {
+                        costs.set(neighbour, cost);
+                        next.add(neighbour);
+                    }
+                });
+            });
+            edge = [...next];
+        }
+        costs.forEach((_, tile) => {
+            if (reach.has(tile) &&
+                (best === null || here.distanceFrom(tile) < here.distanceFrom(best)) &&
+                this.canHoldDepot(tile, player)) {
+                best = tile;
+            }
+        });
+        return best;
     }
     /** For how many turns `unit` has been cut off: 0 in supply. */
     turnsShort(unit) {
@@ -144,12 +243,26 @@ class Supply {
             this._game.engine.emit('supply:cut-off', player, cutOff);
         }
     }
-    /** Forgets a unit that is gone. */
+    /** Forgets a unit that is gone, which may have been what was in somebody's way. */
     forget(unit) {
         const shortage = this.registry().getByUnit(unit);
         if (shortage !== null) {
             this.registry().unregister(shortage);
         }
+        if (unit.attack().value() > 0) {
+            this.changed((player) => this.isEnemy(player, unit.player()));
+        }
+    }
+    /**
+     * Tells the engine (`supply:changed`, with the unit) of each unit cut off whose player is one of `whose`: why it is
+     *  (`why`) may not be as it was, though it's counted out of supply until its player's next turn.
+     */
+    changed(whose = () => true) {
+        this.registry()
+            .entries()
+            .map((shortage) => shortage.unit())
+            .filter((unit) => whose(unit.player()))
+            .forEach((unit) => void this._game.engine.emit('supply:changed', unit));
     }
     /** `unit` takes the depot it has come to, if it is an enemy's. Whether it did. */
     take(unit) {
@@ -170,6 +283,7 @@ class Supply {
                 .filter((player) => this._last.has(player)),
         ]).forEach((player) => void this.look(player));
         this._game.engine.emit('supply:depot-taken', depot, from);
+        this.changed();
         return true;
     }
     /** `player` is out of the game: nobody keeps their depots, which are burnt. */
@@ -192,9 +306,13 @@ class Supply {
     /** Whether `unit` may build a depot where it is: on land, and far enough from its player's cities and other depots. */
     canBuildDepot(unit) {
         var _a, _b, _c;
-        const tile = unit.tile(), player = unit.player(), near = (other) => tile.distanceFrom(other) < this.numbers.depotsApart;
+        return (((_c = (_b = (_a = this.options).buildsDepots) === null || _b === void 0 ? void 0 : _b.call(_a, unit)) !== null && _c !== void 0 ? _c : unit.attack().value() > 0) &&
+            this.canHoldDepot(unit.tile(), unit.player()));
+    }
+    /** Whether there is room on `tile` for a depot of `player`'s, whoever would build it. */
+    canHoldDepot(tile, player) {
+        const near = (other) => tile.distanceFrom(other) < this.numbers.depotsApart;
         return (tile.isLand() &&
-            ((_c = (_b = (_a = this.options).buildsDepots) === null || _b === void 0 ? void 0 : _b.call(_a, unit)) !== null && _c !== void 0 ? _c : unit.attack().value() > 0) &&
             this._game.cities.getByTile(tile) === null &&
             this.depotAt(tile) === null &&
             !this._game.cities

@@ -7,6 +7,7 @@ export declare const CUT_OFF = 'Cut off';
 export declare const supplyRuleIds: (id: string) => {
   build: string;
   buildTurns: string;
+  captured: string;
   city: string;
   defeated: string;
   forget: string;

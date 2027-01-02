@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.supplyRules = exports.supplyRuleIds = exports.CUT_OFF = void 0;
 const Action_1 = require("@civ-clone/core-unit/Rules/Action");
 const BuildDepot_1 = require("./BuildDepot");
+const Captured_1 = require("@civ-clone/core-city/Rules/Captured");
 const Created_1 = require("@civ-clone/core-city/Rules/Created");
 const Criterion_1 = require("@civ-clone/core-rule/Criterion");
 const Defeated_1 = require("@civ-clone/core-player/Rules/Defeated");
@@ -25,6 +26,7 @@ exports.CUT_OFF = 'Cut off';
 const supplyRuleIds = (id) => ({
     build: `${id}:unit/action/build-depot`,
     buildTurns: `${id}:unit/movement-cost/build-depot`,
+    captured: `${id}:city/captured/supply`,
     city: `${id}:city/created/depot`,
     defeated: `${id}:player/defeated/depots`,
     forget: `${id}:unit/destroyed/supply`,
@@ -66,6 +68,8 @@ const supplyRules = (game, supply, id) => {
         new Pillageable_1.default(ids.pillage, new Criterion_1.default(isDepot), new Effect_1.default(() => true)),
         // Before the road it stands on.
         new PillageTarget_1.default(ids.pillageFirst, new High_1.default(), new Criterion_1.default((unit, tile, candidates) => candidates.some(isDepot)), new Effect_1.default((unit, tile, candidates) => candidates.find(isDepot))),
+        // Supply comes from its new owner's now.
+        new Captured_1.default(ids.captured, new Low_1.default(), new Effect_1.default(() => supply.changed())),
         // A city feeds an army itself.
         new Created_1.default(ids.city, new Effect_1.default((city) => {
             const depot = supply.depotAt(city.tile());

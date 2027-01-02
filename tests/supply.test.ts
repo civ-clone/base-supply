@@ -1,5 +1,6 @@
 import { Attack, Defence } from '@civ-clone/core-unit/Yields';
 import { BuildDepot, Depot } from '..';
+import Captured from '@civ-clone/core-city/Rules/Captured';
 import setUp, { Foot, Settlers, automatic, reload } from './lib/setUp';
 import Game from '@civ-clone/core-game/Game';
 import Pillageable from '@civ-clone/base-unit-action-pillage/Rules/Pillageable';
@@ -53,6 +54,125 @@ const startTurn = (game: Game, player: Player, times: number = 1): void => {
   };
 
 describe('supply', (): void => {
+  describe('why an army is out of it', (): void => {
+    const place = (tile: Tile | null): number[] | null =>
+      tile === null ? null : [tile.x(), tile.y()];
+
+    it('should have no reason where supply comes, nor for who needs none', async (): Promise<void> => {
+      const { supply, cao, city, unit } = await setUp();
+
+      city(cao, 'Xuchang', 1, 4);
+      expect(supply.why(unit(cao, Foot, 4, 4))).to.equal(null);
+      expect(supply.why(unit(cao, Settlers, 12, 4))).to.equal(null);
+    });
+
+    it('should be too far, and say where supply comes nearest and where a depot would do', async (): Promise<void> => {
+      const { supply, cao, city, depot, unit } = await setUp();
+
+      city(cao, 'Xuchang', 1, 4);
+
+      const army = unit(cao, Foot, 9, 4),
+        why = supply.why(army)!;
+
+      expect([why.reason, why.blockers]).to.deep.equal(['far', []]);
+      expect(why.nearest!.x()).to.equal(6);
+      expect(why.depot!.x()).to.equal(6);
+
+      // And it would.
+      depot(cao, ...(place(why.depot) as [number, number]));
+      expect(supply.why(army)).to.equal(null);
+
+      // Then the next, from there.
+      const further = supply.why(unit(cao, Foot, 13, 4))!;
+
+      expect([further.reason, further.depot?.x()]).to.deep.equal(['far', 11]);
+    });
+
+    it('should name no depot where one could not stand, or would still not reach', async (): Promise<void> => {
+      const { supply, cao, city, unit } = await setUp({
+        numbers: { depotsApart: 9 },
+      });
+
+      city(cao, 'Xuchang', 1, 4);
+      expect(supply.why(unit(cao, Foot, 9, 4))!.depot).to.equal(null);
+
+      const near = await setUp();
+
+      near.city(near.cao, 'Xuchang', 1, 4);
+      expect(near.supply.why(near.unit(near.cao, Foot, 13, 4))!.depot).to.equal(
+        null
+      );
+    });
+
+    it('should be the enemy on the way, where supply would come but for them', async (): Promise<void> => {
+      const { supply, cao, yuan, city, unit } = await setUp();
+
+      city(cao, 'Xuchang', 1, 4);
+
+      const army = unit(cao, Foot, 5, 4),
+        line = Array.from({ length: 9 }, (_, y) => unit(yuan, Foot, 3, y)),
+        why = supply.why(army)!;
+
+      expect(why.reason).to.equal('blocked');
+      expect(why.blockers.map((tile) => tile.x())).to.deep.equal([3]);
+      // Nowhere to go back to, past them.
+      expect([why.nearest, why.depot]).to.deep.equal([null, null]);
+
+      // Each it says is in the way is, and with those gone it is fed.
+      line
+        .filter((enemy) => why.blockers.includes(enemy.tile()))
+        .forEach((enemy) => enemy.destroy());
+      expect(supply.why(army)).to.equal(null);
+    });
+
+    it('should be that there is no way, or no city', async (): Promise<void> => {
+      const { supply, cao, city, unit } = await setUp({
+          stepCost: (tile) => (tile.x() === 7 ? null : 1),
+        }),
+        army = unit(cao, Foot, 9, 4);
+
+      expect(supply.why(army)).to.deep.equal({
+        reason: 'no-city',
+        blockers: [],
+        nearest: null,
+        depot: null,
+      });
+      city(cao, 'Xuchang', 1, 4);
+      expect([
+        supply.why(army)!.reason,
+        supply.why(army)!.nearest,
+      ]).to.deep.equal(['no-way', null]);
+    });
+  });
+
+  it('should tell of who is cut off when an enemy of theirs is gone, or a city changes hands', async (): Promise<void> => {
+    const { game, cao, yuan, city, unit } = await setUp(),
+      told: Unit[] = [];
+
+    game.engine.on('supply:changed', (unit: Unit) => told.push(unit));
+    city(cao, 'Xuchang', 1, 4);
+
+    const army = unit(cao, Foot, 12, 4),
+      enemy = unit(yuan, Foot, 9, 4);
+
+    unit(yuan, Settlers, 9, 5).destroy();
+    enemy.destroy();
+    expect(told, 'nobody is cut off yet').to.deep.equal([]);
+
+    startTurn(game, cao);
+    unit(yuan, Settlers, 9, 5).destroy();
+    unit(cao, Foot, 2, 4).destroy();
+    expect(told, 'neither was in the way').to.deep.equal([]);
+
+    unit(yuan, Foot, 9, 4).destroy();
+    expect(told).to.deep.equal([army]);
+
+    const ye = city(yuan, 'Ye', 12, 2);
+
+    game.rules.process(Captured, ye, cao, yuan, null);
+    expect(told).to.deep.equal([army, army]);
+  });
+
   describe('how far it goes', (): void => {
     it('should go as far as its range from each city, and not by water', async (): Promise<void> => {
       const { supply, cao, city, at } = await setUp();

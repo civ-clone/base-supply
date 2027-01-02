@@ -1,6 +1,7 @@
 import { Attack, Defence } from '@civ-clone/core-unit/Yields';
 import Action from '@civ-clone/core-unit/Rules/Action';
 import { BuildDepot } from './BuildDepot';
+import Captured from '@civ-clone/core-city/Rules/Captured';
 import City from '@civ-clone/core-city/City';
 import Created from '@civ-clone/core-city/Rules/Created';
 import Criterion from '@civ-clone/core-rule/Criterion';
@@ -34,6 +35,7 @@ export const CUT_OFF = 'Cut off';
 export const supplyRuleIds = (id: string) => ({
   build: `${id}:unit/action/build-depot`,
   buildTurns: `${id}:unit/movement-cost/build-depot`,
+  captured: `${id}:city/captured/supply`,
   city: `${id}:city/created/depot`,
   defeated: `${id}:player/defeated/depots`,
   forget: `${id}:unit/destroyed/supply`,
@@ -152,6 +154,12 @@ export const supplyRules = (game: Game, supply: Supply, id: string): Rule[] => {
       new Effect((unit: Unit, tile: Tile, candidates: TileImprovement[]) =>
         candidates.find(isDepot)
       )
+    ),
+    // Supply comes from its new owner's now.
+    new Captured(
+      ids.captured,
+      new Low(),
+      new Effect((): void => supply.changed())
     ),
     // A city feeds an army itself.
     new Created(

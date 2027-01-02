@@ -54,7 +54,15 @@ any enemy, unless there is a city near enough to take, and builds a depot where 
 
 `lastReach(player)` gives every tile in supply as their armies were last counted (or a depot last changed hands), and how much further supply could go
 from it; `reach(player)` works that out afresh. Neither is saved with a game, so read `lastReach` when one is loaded, and go by
-`supply:reach` after that. `turnsShort(unit)` and `weakness(unit)` say how an army is faring. The
+`supply:reach` after that. `turnsShort(unit)` and `weakness(unit)` say how an army is faring.
+
+`why(unit)` says why it is out of supply as things are now, or `null` where it isn't: an enemy is on the way (`blocked`,
+with `blockers`), it's too far (`far`), there's no way over land (`no-way`) or no city (`no-city`). It also says what
+could be done: the `nearest` tile supply comes to, and where a `depot` would reach it. It doesn't know what a person can
+see, so leave out any enemy they can't before telling them. `supply:changed` (the unit) says it may have a new answer, as an
+enemy is gone or a city or depot has changed hands.
+
+The
 engine emits `supply:reach` (the player, and the tiles whose reach has changed),
 `supply:short` (the unit, and for how many turns), `supply:cut-off` (the player, and all their units newly cut off), `supply:restored` (the unit) and `supply:depot-taken` (the depot, and
 whose it was).
